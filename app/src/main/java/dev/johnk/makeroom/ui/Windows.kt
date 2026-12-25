@@ -656,6 +656,31 @@ private fun widePlate(parent: Entity, head: String, text: String, short: Boolean
     return plate
 }
 
+private fun footprintPlate(parent: Entity, widthM: Float, depthM: Float): Entity {
+    val bmp = android.graphics.Bitmap.createBitmap(256, 220, android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bmp)
+    canvas.drawColor(android.graphics.Color.rgb(232, 236, 244))
+    val border = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    border.color = android.graphics.Color.rgb(1, 31, 91)
+    border.style = android.graphics.Paint.Style.STROKE
+    border.strokeWidth = 10f
+    border.pathEffect = android.graphics.DashPathEffect(floatArrayOf(22f, 14f), 0f)
+    canvas.drawRect(8f, 8f, 248f, 212f, border)
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    paint.color = android.graphics.Color.rgb(1, 31, 91)
+    paint.textSize = 62f
+    paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+    paint.textAlign = android.graphics.Paint.Align.CENTER
+    canvas.drawText("A3 here", 128f, 128f, paint)
+    val mat = UnlitMaterial.create(BlendingMode.OPAQUE)
+    mat.setBaseColor(Color4.fromSRGBHex("#FFFFFF"))
+    mat.setBaseColorTexture(TextureResource.create(bmp))
+    val plate = ModelEntity(MeshResource.createPlane(0.16f, 0.13f, 0.002f), mat)
+    plate.setName("make-room-label")
+    check(parent.addChild(plate))
+    return plate
+}
+
 private fun arrowLabel(parent: Entity, text: String): Entity {
     val bmp = android.graphics.Bitmap.createBitmap(256, 80, android.graphics.Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(bmp)
@@ -1416,6 +1441,7 @@ private fun updateChairs(
         door: Pt?,
         freeCm: Double,
         needCm: Double,
+        whyOpen: Boolean = false,
     ) {
         dropLayer(turnLayer)
         turnLayer = null
@@ -1467,7 +1493,9 @@ private fun updateChairs(
         // The plate is 0.34 m wide, about 210 cm in room units, so its centre sits
         // far enough left that its right edge clears the outer ring.
         val plateHalfCm = 0.17 / METRES_PER_CM
-        val plateAt = Pt(door.x - outerR - plateHalfCm - 30.0, door.y - 6.0)
+        // While Why is open the model is smaller and the left edge clips this plate, so move it inward.
+        val inward = if (whyOpen) 280.0 else 0.0
+        val plateAt = Pt(door.x - outerR - plateHalfCm - 30.0 + inward, door.y - 6.0)
         tag.editPose {
             position = positionOf(plateAt, 70.0)
             scaleVector = Vector3(1f, 1f, 1f)
@@ -1510,55 +1538,27 @@ private fun updateChairs(
         val from = a3.centre
         val to = Pt(from.x + side.x * 20.0, from.y + side.y * 20.0)
 
-        // Clone A3 the way the real chairs are built: one group added to the view, with the same
-        // seat, back and leg boxes as children, and the tucked-chair finish.
-        val boxes = scene.boxes(room, scale = MODEL_SCALE)
-        val byId = boxes.associateBy { it.id }
-        val seat = byId["A3"]
-        if (seat != null) {
-            val group = Entity()
-            group.setName("make-room-a3-destination")
-            // Opaque, like the real chairs, in the tucked-chair tint so the destination reads as a moved chair.
-            val finish = UnlitMaterial.create(BlendingMode.OPAQUE).apply {
-                setBaseColor(Color4.fromSRGBHex("#697E99"))
-            }
-            val legPaint = solid("#697E99")
-            val partIds = listOf("A3", "A3-back") + List(4) { "A3-leg$it" }
-            for (partId in partIds) {
-                val b = byId[partId] ?: continue
-                val child = box(
-                    parent = group,
-                    paint = if (partId.startsWith("A3-leg")) legPaint else finish,
-                    centre = modelVector(b.cx - seat.cx, b.cy, b.cz - seat.cz),
-                    size = modelVector(b.sx, b.sy, b.sz),
-                    yaw = b.rotationDeg,
-                )
-                child.setName("make-room-a3-destination-part")
-            }
-            // Same placement as a real chair: the group origin sits on the floor under the seat centre.
-            group.editPose {
-                position = positionOf(to, 96.0)
-                eulerAngles = EulerAngles(0f, 0f, 0f)
-                scaleVector = Vector3(1f, 1f, 1f)
-            }
-            tiltIntoView(group)
-            content.addEntity(group)
-            shown.add(group)
-            slidePieces.add(group)
-            val real = chairs["A3"]?.parent?.components?.get(TransformComponent::class.java)
-            val gp = group.components.get(TransformComponent::class.java)
-            val kids = group.getChildren().map { c -> c.components.get(TransformComponent::class.java)?.scaleVector }
-            android.util.Log.i("MakeRoomTap", "SlideHint ghost pos=" + gp?.position + " scale=" + gp?.scaleVector + " parts=" + kids + " realA3 pos=" + real?.position + " scale=" + real?.scaleVector + " from=" + from + " to=" + to)
-        }
+        // Destination footprint on the label path, which already draws: a navy outlined
+        // rectangle the size of A3, with a light fill and the words "A3 here".
+        val seatBox = scene.boxes(room, scale = MODEL_SCALE).firstOrNull { it.id == "A3" }
+        val footW = (seatBox?.sx ?: 0.046) 
+        val footD = (seatBox?.sz ?: 0.044)
+        // Same layer as the arrow label, which draws.
 
         // The label path draws reliably, so the arrow is a bold navy "← 20 cm" label with a white outline.
         val layer = Entity()
+        val foot = footprintPlate(layer, footW.toFloat(), footD.toFloat())
+        foot.editPose {
+            position = positionOf(Pt(to.x, to.y - 55.0), 100.0)
+            eulerAngles = EulerAngles(0f, 0f, 0f)
+            scaleVector = Vector3(1f, 1f, 1f)
+        }
         val tag = arrowLabel(layer, "← 20 cm")
         val midPt = Pt((from.x + to.x) / 2.0, (from.y + to.y) / 2.0)
         tag.editPose {
-            // In front of the gap between A3 and the destination, clear of the chair labels.
-            position = positionOf(Pt(midPt.x, midPt.y - 70.0), 60.0)
-            scaleVector = Vector3(1.3f, 1.1f, 1f)
+            // In the clear gap in front of A3 and the destination, below the chair seats.
+            position = positionOf(Pt(midPt.x, midPt.y - 78.0), 62.0)
+            scaleVector = Vector3(1.15f, 1.0f, 1f)
         }
         slideLayer = layer
         placeLayer(content, layer)
@@ -1728,7 +1728,7 @@ fun show(
             }
         }
     }
-    updateTurnRing(content, door, doorTurnCm, turnNeedCm)
+    updateTurnRing(content, door, doorTurnCm, turnNeedCm, whyOpen)
     updateSlideHint(content, scene, slideHint)
     updateBlockedBend(content, scene, guestWidthCm, turnNeedCm)
     lastPreview = preview
