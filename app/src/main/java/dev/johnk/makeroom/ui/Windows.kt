@@ -675,7 +675,9 @@ private fun footprintPlate(parent: Entity, widthM: Float, depthM: Float): Entity
     val mat = UnlitMaterial.create(BlendingMode.OPAQUE)
     mat.setBaseColor(Color4.fromSRGBHex("#FFFFFF"))
     mat.setBaseColorTexture(TextureResource.create(bmp))
-    val plate = ModelEntity(MeshResource.createPlane(0.16f, 0.13f, 0.002f), mat)
+    val w = if (widthM > 0.01f) widthM else 0.046f
+    val d = if (depthM > 0.01f) depthM else 0.044f
+    val plate = ModelEntity(MeshResource.createPlane(w, d, 0.002f), mat)
     plate.setName("make-room-label")
     check(parent.addChild(plate))
     return plate
@@ -1494,8 +1496,11 @@ private fun updateChairs(
         // far enough left that its right edge clears the outer ring.
         val plateHalfCm = 0.17 / METRES_PER_CM
         // While Why is open the model is smaller and the left edge clips this plate, so move it inward.
-        val inward = if (whyOpen) 280.0 else 0.0
-        val plateAt = Pt(door.x - outerR - plateHalfCm - 30.0 + inward, door.y - 6.0)
+        val plateAt = if (whyOpen) {
+            Pt(door.x + outerR + plateHalfCm + 24.0, door.y - 6.0)
+        } else {
+            Pt(door.x - outerR - plateHalfCm - 30.0, door.y - 6.0)
+        }
         tag.editPose {
             position = positionOf(plateAt, 70.0)
             scaleVector = Vector3(1f, 1f, 1f)
@@ -1549,16 +1554,21 @@ private fun updateChairs(
         val layer = Entity()
         val foot = footprintPlate(layer, footW.toFloat(), footD.toFloat())
         foot.editPose {
-            position = positionOf(Pt(to.x, to.y - 55.0), 100.0)
-            eulerAngles = EulerAngles(0f, 0f, 0f)
+            position = positionOf(to, 3.0)
+            eulerAngles = EulerAngles(modelAngle(-90.0), 0f, 0f)
             scaleVector = Vector3(1f, 1f, 1f)
+        }
+        val here = arrowLabel(layer, "A3 here")
+        here.editPose {
+            position = positionOf(Pt(to.x + 18.0, to.y + 62.0), 78.0)
+            scaleVector = Vector3(0.7f, 0.62f, 1f)
         }
         val tag = arrowLabel(layer, "← 20 cm")
         val midPt = Pt((from.x + to.x) / 2.0, (from.y + to.y) / 2.0)
         tag.editPose {
             // In the clear gap in front of A3 and the destination, below the chair seats.
-            position = positionOf(Pt(midPt.x, midPt.y - 78.0), 62.0)
-            scaleVector = Vector3(1.15f, 1.0f, 1f)
+            position = positionOf(Pt(midPt.x, midPt.y - 70.0), 62.0)
+            scaleVector = Vector3(1.05f, 0.9f, 1f)
         }
         slideLayer = layer
         placeLayer(content, layer)
@@ -1759,7 +1769,7 @@ fun show(
         pose.position = Vector3(base.x, base.y * c - base.z * sn + lift - 0.055f, base.y * sn + base.z * c)
         pose.eulerAngles = EulerAngles(baseRot.pitch + modelAngle(VIEW_PITCH), baseRot.yaw, baseRot.roll)
         // Why adds a section to the panel and shortens the model area. Pull the model back so the top labels stay in view.
-        val fit = if (whyOpen) 0.80f else 1f
+        val fit = if (whyOpen) 0.68f else 1f
         pose.position = Vector3(pose.position.x * fit, pose.position.y * fit - (if (whyOpen) 0.02f else 0f), pose.position.z * fit)
         // Scale each top-level piece about its own centre, from its saved size, so repeated draws do not shrink it.
         val baseScale = baseScales.getOrPut(piece) { pose.scaleVector }
