@@ -46,7 +46,7 @@ fun accessVerdict(
     }
 
     val turning = when {
-        !turningKnown -> "Turning clearance · advisory · not measured"
+        !turningKnown -> "Turning clearance · advisory · measured with the route"
         turningShort -> "Turning clearance · advisory · " + cmText(doorFreeCm) + " of " + cmText(turnNeedCm) +
             " cm · " + cmText(shortTurn) + " cm short"
         else -> "Turning clearance · advisory · " + cmText(doorFreeCm) + " of " + cmText(turnNeedCm) + " cm · fits"

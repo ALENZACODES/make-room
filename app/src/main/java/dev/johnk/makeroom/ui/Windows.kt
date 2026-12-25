@@ -343,7 +343,9 @@ private fun ModelWindow() {
                         text = if (partial) {
                             "Done: " + state.recommendedTucks().filter { it in tuckedIds }.joinToString(", ") +
                                 " tucked · " + doneCount + " of " + moves +
-                                if (state.previewPlan && remaining.isNotEmpty()) {
+                                if (remaining.size == 1) {
+                                    " · Next move · Tuck " + remaining[0]
+                                } else if (remaining.isNotEmpty()) {
                                     " · " + remaining.mapIndexed { i, id -> (i + 1).toString() + " Tuck " + id }.joinToString(", ")
                                 } else ""
                         } else if (moves > 0 && remaining.isEmpty()) {
@@ -356,7 +358,7 @@ private fun ModelWindow() {
                         style = TextStyle(color = Palette.navy, fontSize = 47.sp, fontWeight = FontWeight.Bold),
                     )
                 }
-                BasicText(
+                if (doorFree > 1.0) BasicText(
                     text = verdict.turning,
                     style = TextStyle(
                         color = if (verdict.turningShort) Palette.red else Palette.navy,
@@ -366,7 +368,7 @@ private fun ModelWindow() {
                 )
                 if (verdict.turningShort && !state.whyOpen && verdict.moves != null) {
                     BasicText(
-                        text = "No remaining chair adjustment clears the door turn.",
+                        text = "The three tucks do not clear the door turn. Sliding A3 20 cm does.",
                         style = TextStyle(color = Palette.navy, fontSize = 36.sp),
                     )
                 }
@@ -390,7 +392,7 @@ private fun ModelWindow() {
                         style = TextStyle(color = Palette.white, fontSize = 44.sp, fontWeight = FontWeight.Bold),
                     )
                     if (!applied && planReady) BasicText(
-                        text = if (remaining.size == moves) "Apply all " + moves else "Apply remaining " + remaining.size,
+                        text = if (remaining.size == 1) "Tuck " + remaining[0] else if (remaining.size == moves) "Apply all " + moves else "Apply remaining " + remaining.size,
                         modifier = Modifier.background(Palette.navy, RoundedCornerShape(10.dp)).clickable {
                             state.applyRecommended()
                         }.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -422,10 +424,8 @@ private fun ModelWindow() {
                 }
                 if (state.whyOpen) {
                     // One short line, so the panel stays low enough that the back chair labels stay in view.
-                    val why = state.smallerCombinations().joinToString("  ·  ") { line ->
-                        line.replace(" combinations open all four moments", "")
-                            .replace(" opens all four moments, both directions", " opens all four")
-                    }
+                    val names = state.recommendedTucks().joinToString(", ")
+                    val why = "All 16 layouts using fewer than three chair changes failed. " + names + " open the travel path across all four moments."
                     BasicText(text = why, style = TextStyle(color = Palette.navy, fontSize = 28.sp, fontWeight = FontWeight.Bold))
                 }
                 val rows = listOf(
