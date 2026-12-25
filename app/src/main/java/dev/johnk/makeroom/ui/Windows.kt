@@ -32,13 +32,14 @@ import dev.johnk.makeroom.core.ChairChange
 import dev.johnk.makeroom.core.DinnerResult
 import dev.johnk.makeroom.core.Moment
 import dev.johnk.makeroom.core.MoveSheetText
-import dev.johnk.makeroom.core.boxes
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 const val TIMELINE_WINDOW = "TimelineWindow"
+/** Set to true once the life-size view has been checked on the emulator. */
+const val LIFE_SIZE_READY = true
+
 const val MOVE_SHEET_WINDOW = "MoveSheetWindow"
-const val LIFE_SIZE_WINDOW = "LifeSizeWindow"
 
 private fun cm(v: Double): String = v.roundToInt().toString()
 
@@ -133,13 +134,13 @@ fun RoomWindow(modifier: Modifier = Modifier) {
             Body(
                 when {
                     state.solving -> "Working out the plan for seat " + state.seatId + "..."
-                    else -> momentStatus(scene.check.ok, state.showPlan)
+                    else -> momentStatus(scene.check, state.showPlan)
                 },
             )
             if (!state.solving && !scene.check.ok) {
-                scene.check.toSeat.pinch?.let {
+                scene.blockedLeg()?.takeIf { it.pinch != null }?.let {
                     Text(
-                        "Tightest point: " + cm1(scene.check.toSeat.gapCm) + " cm here, " + cm1(state.guest.widthCm) + " cm needed.",
+                        "Tightest point: " + cm1(it.gapCm) + " cm here, " + cm1(state.guest.widthCm) + " cm needed.",
                         color = Palette.red,
                         style = PicoTheme.typography.titleMedium,
                     )
@@ -152,12 +153,14 @@ fun RoomWindow(modifier: Modifier = Modifier) {
             Spacer(Modifier.height(12.dp))
             Text("View", style = PicoTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChoiceButton("3D model", state.show3d) { state.set3dShown(true) }
-                ChoiceButton("Flat map", !state.show3d) { state.set3dShown(false) }
+                ChoiceButton("3D model", state.view == RoomView.MODEL) { state.chooseView(RoomView.MODEL) }
+                ChoiceButton("Flat map", state.view == RoomView.FLAT) { state.chooseView(RoomView.FLAT) }
             }
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionButton("Stand in the room") { navigator.openWindowContainer(LIFE_SIZE_WINDOW) }
+            if (LIFE_SIZE_READY) {
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ChoiceButton("Stand in the room", state.view == RoomView.LIFE_SIZE) { state.chooseView(RoomView.LIFE_SIZE) }
+                }
             }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -165,66 +168,56 @@ fun RoomWindow(modifier: Modifier = Modifier) {
                 ActionButton("Move Sheet") { navigator.openWindowContainer(MOVE_SHEET_WINDOW) }
             }
             Spacer(Modifier.height(16.dp))
-            Legend(state.show3d)
+            Legend(state.view, blocked = !state.solving && !scene.check.ok, planShown = state.showPlan)
         }
         Spacer(Modifier.width(16.dp))
-        if (state.show3d) {
-            val boxes = scene.boxes(state.room)
-            BoxModelView(
-                boxes = boxes,
-                labels = chairLabels(scene, boxes),
-                onBoxTap = { state.chooseSeat(it) },
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-            )
-        } else {
-            FloorPlan(
-                room = state.room,
-                scene = scene,
-                guestWidthCm = state.guest.widthCm,
-                showGhosts = state.showPlan,
-                onSeatTap = { state.chooseSeat(it) },
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-            )
+        val mode = when (state.view) {
+            RoomView.MODEL -> RoomViewMode.MODEL
+            RoomView.FLAT -> RoomViewMode.MAP
+            RoomView.LIFE_SIZE -> if (LIFE_SIZE_READY) RoomViewMode.STAND else RoomViewMode.MODEL
         }
-    }
-}
-
-private fun momentStatus(ok: Boolean, withPlan: Boolean): String {
-    val layout = if (withPlan) "With the plan" else "As it is"
-    return if (ok) layout + ": the route to the seat and back is open." else layout + ": the route is blocked."
-}
-
-@Composable
-private fun Legend(is3d: Boolean) {
-    if (is3d) {
-        Body("3D model at 1:10. Navy tiles: the route to the seat. Red tiles: the way the guest would go where the route is blocked, with the tightest point marked.")
-    } else {
-        Body("Navy line: route to the seat. Dashed navy line: route back to the door. Red line: the way the guest would go where the route is blocked. Red ring: the tightest point.")
-    }
-    Body("Red tint: floor where the guest does not fit, the clearance needed around walls, the table and the chairs. Dark chair: the guest's seat. Green chair: kept tucked in by the plan.")
-    Body("Dashed red outline: where a chair sits without the plan.")
-}
-
-/** Life-size view: the room at 1:1 with the doorway in front of the viewer. */
-@Composable
-fun LifeSizeWindow(modifier: Modifier = Modifier) {
-    val state = DinnerState
-    val scene = state.scene()
-    Column(modifier = modifier.fillMaxSize().background(Palette.white).padding(16.dp)) {
-        Text("Stand in the room, life size", style = PicoTheme.typography.titleLarge)
-        Body(
-            "Seat " + state.seatId + ", " + state.moment.label.lowercase() + (if (state.showPlan) ", with the plan." else ", as it is.") +
-                " A 3D view of the room drawn to scale, with the route " + cm1(state.guest.widthCm) + " cm wide, the width the guest needs.",
-        )
-        val boxes = scene.boxes(state.room, scale = 1.0, origin = state.room.entrance, routeWidthCm = state.guest.widthCm)
         BoxModelView(
-            boxes = boxes,
-            labels = chairLabels(scene, boxes),
+            room = state.room,
+            scene = scene,
+            guestWidthCm = state.guest.widthCm,
+            mode = mode,
             onBoxTap = { state.chooseSeat(it) },
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            pitchDeg = 32.0,
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+            yawDeg = 35.0,
+            pitchDeg = 35.0,
+            doorWidthCm = 90.0,
         )
     }
+}
+
+private fun momentStatus(check: dev.johnk.makeroom.core.MomentCheck, withPlan: Boolean): String {
+    val layout = if (withPlan) "With the plan" else "As it is"
+    if (!check.ok) return layout + ": the route is blocked."
+    val tight = tightTurns(check)
+    return if (tight.isEmpty()) layout + ": the route to the seat and back is open."
+    else layout + ": the route is open. Turning " + tight + " is tight."
+}
+
+/** Which ends of an open route have no turning space within 150 cm, or an empty string. */
+fun tightTurns(check: dev.johnk.makeroom.core.MomentCheck): String {
+    val door = !check.toSeat.turnAtDoorFits || !check.backToDoor.turnAtDoorFits
+    val seat = !check.toSeat.turnAtSeatFits || !check.backToDoor.turnAtSeatFits
+    return when {
+        door && seat -> "at the door and at the seat"
+        door -> "at the door"
+        seat -> "at the seat"
+        else -> ""
+    }
+}
+
+@Composable
+private fun Legend(view: RoomView, blocked: Boolean, planShown: Boolean) {
+    Text("Legend", style = PicoTheme.typography.titleMedium)
+    Body("Navy line: route to the seat." + if (blocked) "" else " Dashed navy line: route back to the door.")
+    Body("Pale red floor: the guest does not fit there.")
+    if (blocked) Body("Red: the way the guest would go. Ring: tightest point.")
+    Body("Dark navy chair: the guest's seat.")
+    if (planShown) Body("Chair marked \"in\": kept tucked in. Dashed red: where it was.")
 }
 
 /** Timeline window: step through arrival, seated, mid-meal and return. */
@@ -282,12 +275,15 @@ private fun TimelineTable(result: DinnerResult) {
         val b = result.best?.checks?.first { it.moment == m }
         StatusRow(
             m.label,
-            if (c.ok) "open" else "blocked",
-            if (b == null) "no plan" else if (b.ok) "open" else "blocked",
+            openLabel(c),
+            if (b == null) "no plan" else openLabel(b),
             m == state.moment,
         )
     }
 }
+
+private fun openLabel(c: dev.johnk.makeroom.core.MomentCheck): String =
+    if (!c.ok) "blocked" else if (tightTurns(c).isEmpty()) "open" else "open, tight turn"
 
 @Composable
 private fun StatusChip(status: String) {
@@ -412,7 +408,3 @@ private fun SizeRow(label: String, value: Double, note: String, onStep: (Double)
     Body(note)
     Spacer(Modifier.height(6.dp))
 }
-
-/** Chair ids with the seat box drawn for each, so a tap on a chair can pick that seat. */
-private fun chairLabels(scene: dev.johnk.makeroom.core.SceneSnapshot, boxes: List<dev.johnk.makeroom.core.Box3>): List<Pair<String, dev.johnk.makeroom.core.Box3>> =
-    scene.chairs.mapNotNull { cp -> boxes.firstOrNull { it.id == cp.chair.id }?.let { cp.chair.id to it } }

@@ -19,6 +19,9 @@ import java.util.concurrent.Executors
  * Shared state for the Room, Timeline and Move Sheet windows. Each window runs in the same app
  * process, so they all read and change this one object and stay in step.
  */
+/** The three views of the Room window. */
+enum class RoomView { MODEL, FLAT, LIFE_SIZE }
+
 object DinnerState {
     val rooms: List<Room> = SampleRooms.all()
 
@@ -113,12 +116,18 @@ object DinnerState {
         introStep = 3
     }
 
-    /** True when the 3D tabletop model is shown in the Room window instead of the flat map. */
-    var show3d by mutableStateOf(true)
+    /** Which view the Room window shows: the 3D model, the flat map, or the life-size view. */
+    var view by mutableStateOf(RoomView.MODEL)
         private set
 
+    val show3d: Boolean get() = view == RoomView.MODEL
+
+    fun chooseView(v: RoomView) {
+        view = v
+    }
+
     fun set3dShown(shown: Boolean) {
-        show3d = shown
+        view = if (shown) RoomView.MODEL else RoomView.FLAT
     }
 
     fun chooseRoom(index: Int) {

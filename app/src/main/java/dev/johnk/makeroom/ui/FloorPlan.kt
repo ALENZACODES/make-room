@@ -90,7 +90,6 @@ fun FloorPlan(
         // Doorway in the entrance wall.
         val door = t.toScreen(room.entrance)
         drawLine(Palette.white, Offset(door.x - 45f * t.scale, t.toScreen(Pt(0.0, 0.0)).y), Offset(door.x + 45f * t.scale, t.toScreen(Pt(0.0, 0.0)).y), strokeWidth = 8f)
-        label(measurer, "Door", Offset(door.x, door.y), Palette.navy)
 
         // Table and other furniture.
         polygon(footprint(room.table.centre, room.table.widthCm, room.table.depthCm, room.table.rotationDeg), t, Palette.wood, Palette.navy)
@@ -137,6 +136,10 @@ fun FloorPlan(
             drawRect(Palette.white, topLeft = Offset(left - 6f, top - 2f), size = Size(layout.size.width + 12f, layout.size.height + 4f))
             drawText(layout, topLeft = Offset(left, top))
         }
+
+        // Door label below the doorway, outside the room, drawn last so no route covers it.
+        val doorWall = t.toScreen(Pt(room.entrance.x, 0.0))
+        label(measurer, "Door", Offset(doorWall.x, doorWall.y + 22f), Palette.navy)
     }
 }
 
@@ -146,7 +149,7 @@ private fun cmText(v: Double): String {
 }
 
 private class Transform(room: Room, width: Float, height: Float) {
-    private val pad = 16f
+    private val pad = 56f
     val scale: Float = minOf((width - 2 * pad) / room.widthCm.toFloat(), (height - 2 * pad) / room.depthCm.toFloat())
     private val ox = (width - room.widthCm.toFloat() * scale) / 2
     private val oy = (height - room.depthCm.toFloat() * scale) / 2
@@ -179,11 +182,25 @@ private fun DrawScope.outline(pts: List<Pt>, t: Transform, color: Color) {
 
 private fun DrawScope.route(r: RouteResult, t: Transform, color: Color, dashed: Boolean, offset: Float) {
     if (r.path.size < 2) return
+    val pts = r.path.map { t.toScreen(it) }
     val path = Path()
-    r.path.forEachIndexed { i, p ->
-        val s = t.toScreen(p)
-        // The way back often follows the way there, so the dashed line is drawn a little to the side.
-        if (i == 0) path.moveTo(s.x + offset, s.y + offset) else path.lineTo(s.x + offset, s.y + offset)
+    for (i in pts.indices) {
+        // The way back often follows the way there, so the dashed line is drawn a little to one
+        // side of the path direction.
+        var nx = 0f
+        var ny = 0f
+        if (offset != 0f) {
+            val a = pts[maxOf(0, i - 1)]
+            val b = pts[minOf(pts.lastIndex, i + 1)]
+            val len = hypot(b.x - a.x, b.y - a.y)
+            if (len > 0f) {
+                nx = -(b.y - a.y) / len * offset
+                ny = (b.x - a.x) / len * offset
+            }
+        }
+        val x = pts[i].x + nx
+        val y = pts[i].y + ny
+        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
     }
     val effect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(14f, 10f)) else null
     val c = if (r.found) color else Palette.red
