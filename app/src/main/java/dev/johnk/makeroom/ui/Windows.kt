@@ -211,6 +211,7 @@ private fun ModelWindow() {
                                 slideHint = state.previewPlan && state.a3SlideCm == 0.0 &&
                                     state.recommendedTucks().isNotEmpty() &&
                                     state.recommendedTucks().all { id -> scene.chairs.any { it.chair.id == id && it.keptTucked } },
+                                whyOpen = state.whyOpen,
                             )
                         } catch (e: Exception) {
                             android.util.Log.i(
@@ -628,7 +629,7 @@ private fun widePlate(parent: Entity, head: String, text: String, short: Boolean
     val bmp = android.graphics.Bitmap.createBitmap(768, 150, android.graphics.Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(bmp)
     canvas.drawColor(android.graphics.Color.WHITE)
-    val ink = if (short) android.graphics.Color.rgb(153, 0, 0) else android.graphics.Color.rgb(1, 31, 91)
+    val ink = if (short) android.graphics.Color.rgb(110, 0, 0) else android.graphics.Color.rgb(1, 31, 91)
     val border = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     border.color = ink
     border.style = android.graphics.Paint.Style.STROKE
@@ -637,11 +638,14 @@ private fun widePlate(parent: Entity, head: String, text: String, short: Boolean
     val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     paint.color = ink
     paint.textSize = 54f
+    paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
     paint.isFakeBoldText = true
+    paint.style = android.graphics.Paint.Style.FILL_AND_STROKE
+    paint.strokeWidth = 2.5f
     paint.textAlign = android.graphics.Paint.Align.CENTER
     canvas.drawText(head, 384f, 64f, paint)
-    paint.textSize = 44f
-    paint.isFakeBoldText = false
+    paint.textSize = 46f
+    paint.strokeWidth = 1.6f
     canvas.drawText(text, 384f, 124f, paint)
     val mat = UnlitMaterial.create(BlendingMode.OPAQUE)
     mat.setBaseColor(Color4.fromSRGBHex("#FFFFFF"))
@@ -1460,6 +1464,7 @@ private fun updateChairs(
     }
 
 
+    private var b3Leader: Entity? = null
     private var slideLayer: Entity? = null
     private var blockLayer: Entity? = null
 
@@ -1477,9 +1482,12 @@ private fun updateChairs(
         val from = a3.centre
         // The destination is where A3 actually ends up after the 20 cm slide, on the model floor.
         val to = Pt(from.x + side.x * 20.0, from.y + side.y * 20.0)
+        // The destination sits under the opaque table top (75 cm), so draw the hint over the table.
         val ghost = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
             setBaseColor(Color4.fromSRGBHex("#011F5B"))
             setOpacity(0.45f)
+            setDepthTest(false)
+            setDepthWrite(false)
         }
         val up = 46.0
         box(parent = layer, paint = ghost, centre = positionOf(to, up), size = modelVector(46.0 * m, 6.0 * m, 44.0 * m), yaw = 0.0)
@@ -1494,8 +1502,14 @@ private fun updateChairs(
             box(parent = layer, paint = edgePaint, centre = Vector3(c.x + (ox * m).toFloat(), c.y, c.z + (oz * m).toFloat()), size = modelVector(sx * m, 3.0 * m, sz * m), yaw = 0.0)
         }
         // Thick navy arrow with a white outline, from A3's current position to the destination.
-        val outline = solid("#FFFFFF")
-        val arrowPaint = solid("#011F5B")
+        val outline = UnlitMaterial.create(BlendingMode.OPAQUE).apply {
+            setBaseColor(Color4.fromSRGBHex("#FFFFFF"))
+            setDepthTest(false)
+        }
+        val arrowPaint = UnlitMaterial.create(BlendingMode.OPAQUE).apply {
+            setBaseColor(Color4.fromSRGBHex("#011F5B"))
+            setDepthTest(false)
+        }
         val start = Pt(from.x + side.x * 24.0, from.y + side.y * 24.0)
         val end = Pt(to.x - side.x * 26.0, to.y - side.y * 26.0)
         val dx = end.x - start.x
@@ -1528,6 +1542,10 @@ private fun updateChairs(
         }
         slideLayer = layer
         placeLayer(content, layer)
+        for (child in layer.getChildren()) {
+            val pose = child.components.get(TransformComponent::class.java)
+            android.util.Log.i("MakeRoomTap", "SlideHint child=" + child.getName() + " pos=" + pose?.position + " scale=" + pose?.scaleVector + " layerPos=" + layer.components.get(TransformComponent::class.java)?.position + " from=" + from + " to=" + to)
+        }
     }
 
     /** When the route fails at a turn, ring that bend in red and name it, apart from the door-turn circle. */
@@ -1574,6 +1592,7 @@ private fun updateChairs(
 
     private var previewLayer: Entity? = null
     private var lastPreview = false
+    private var lastWhy = false
     private var turnLayer: Entity? = null
 
 fun show(
@@ -1586,6 +1605,7 @@ fun show(
     turnNeedCm: Double = 0.0,
     door: Pt? = null,
     slideHint: Boolean = false,
+    whyOpen: Boolean = false,
 ) {
     if (owner !== content) {
         clear()
@@ -1595,10 +1615,12 @@ fun show(
         root != null &&
         lastScene == scene &&
         lastWidth == guestWidthCm &&
-        lastPreview == preview
+        lastPreview == preview &&
+        lastWhy == whyOpen
     ) {
         return
     }
+    lastWhy = whyOpen
 
     val parent = root ?: Entity().also { staging ->
         owner = content
@@ -1662,6 +1684,32 @@ fun show(
                 else -> 108.0
             }
             node.label?.editPose { position = Vector3((dx * METRES_PER_CM).toFloat(), (lift * METRES_PER_CM).toFloat(), 0.03f) }
+            if (id == "B3") {
+                b3Leader?.let { leader -> runCatching { node.parent.removeChild(leader); leader.destroy(false) } }
+                b3Leader = null
+                val tuckedB3 = scene.chairs.firstOrNull { it.chair.id == "B3" }?.keptTucked == true
+                if (tuckedB3 && dx != 0.0) {
+                    // Short leader from the top of B3's back to the B3 IN plate above and right of B2.
+                    val m = METRES_PER_CM
+                    val x0 = 0.0
+                    val y0 = H.BACK_TOP_CM + 4.0
+                    val x1 = dx
+                    val y1 = lift - 24.0
+                    val ll = kotlin.math.hypot(x1 - x0, y1 - y0)
+                    val leader = box(
+                        parent = node.parent,
+                        paint = solid("#011F5B"),
+                        centre = modelVector((x0 + x1) / 2.0 * m, (y0 + y1) / 2.0 * m, 0.03),
+                        size = modelVector(3.0 * m, ll * m, 2.0 * m),
+                        yaw = 0.0,
+                    )
+                    leader.editPose {
+                        eulerAngles = EulerAngles(0f, 0f, modelAngle(-Math.toDegrees(kotlin.math.atan2(x1 - x0, y1 - y0))))
+                    }
+                    leader.setName("make-room-b3-leader")
+                    b3Leader = leader
+                }
+            }
         }
     }
     updateTurnRing(content, door, doorTurnCm, turnNeedCm)
@@ -1694,6 +1742,10 @@ fun show(
         val lift = if (piece.getName() == "make-room-close" || piece.getParent()?.getName() == "make-room-close") 0f else 0.02f
         pose.position = Vector3(base.x, base.y * c - base.z * sn + lift - 0.055f, base.y * sn + base.z * c)
         pose.eulerAngles = EulerAngles(baseRot.pitch + modelAngle(VIEW_PITCH), baseRot.yaw, baseRot.roll)
+        // Why adds a section to the panel and shortens the model area. Pull the model back so the top labels stay in view.
+        val fit = if (whyOpen) 0.80f else 1f
+        pose.position = Vector3(pose.position.x * fit, pose.position.y * fit - (if (whyOpen) 0.02f else 0f), pose.position.z * fit)
+        pose.scaleVector = Vector3(fit, fit, fit)
         piece.components.set(pose)
     }
 
