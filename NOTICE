@@ -1,0 +1,9 @@
+Make Room
+Copyright (c) 2026 John K
+
+The Gradle build files, wrapper, manifest structure, theme resources and launcher
+icons in this project started from the PICO Spatial SDK Samples
+(https://github.com/Pico-Developer/PICO-Spatial-SDK-Samples).
+The sample source code is licensed under the Apache License 2.0, included as
+LICENSE-APACHE-2.0.txt. Sample assets are licensed under Creative Commons BY 4.0
+(https://creativecommons.org/licenses/by/4.0/).
