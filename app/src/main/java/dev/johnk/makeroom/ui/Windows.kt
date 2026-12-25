@@ -319,9 +319,16 @@ private fun ModelWindow() {
                         style = TextStyle(color = Palette.red, fontSize = 42.sp, fontWeight = FontWeight.Bold),
                     )
                 }
+                val tuckedIds = scene.chairs.filter { it.keptTucked }.map { it.chair.id }.toSet()
+                val remaining = state.recommendedTucks().filter { it !in tuckedIds }
+                val doneCount = moves - remaining.size
+                val partial = !state.solving && best != null && doneCount > 0 && remaining.isNotEmpty()
                 if (!state.solving && best != null) {
                     BasicText(
-                        text = if (state.showPlan && allOpen) {
+                        text = if (partial) {
+                            "Done: " + state.recommendedTucks().filter { it in tuckedIds }.joinToString(", ") +
+                                " tucked · " + doneCount + " of " + moves
+                        } else if (state.showPlan && allOpen) {
                             moves.toString() + " chairs moved · Minimum solution"
                         } else {
                             moves.toString() + " chair moves needed. No smaller set opens all four."
@@ -336,28 +343,13 @@ private fun ModelWindow() {
                         style = TextStyle(color = if (shortTurn > 0.05) Palette.red else Palette.navy, fontSize = 47.sp, fontWeight = FontWeight.Bold),
                     )
                     BasicText(
-                        text = cm1(doorFree) + " cm available · " + cm1(turnNeed) + " cm required" + if (shortTurn > 0.05) " · " + cm1(shortTurn) + " cm short" else "",
+                        text = "Door turn · " + cm1(doorFree) + " cm available · " + cm1(turnNeed) + " cm required" + if (shortTurn > 0.05) " · " + cm1(shortTurn) + " cm short" else "",
                         style = TextStyle(color = if (shortTurn > 0.05) Palette.red else Palette.navy, fontSize = 42.sp, fontWeight = FontWeight.Bold),
                     )
                     if (shortTurn > 0.05) {
                         BasicText(
                             text = "No allowed chair move reaches " + cm1(turnNeed) + " cm at the door.",
                             style = TextStyle(color = Palette.navy, fontSize = 47.sp),
-                        )
-                    }
-                }
-                val tuckedIds = scene.chairs.filter { it.keptTucked }.map { it.chair.id }.toSet()
-                val remaining = state.recommendedTucks().filter { it !in tuckedIds }
-                val doneCount = moves - remaining.size
-                if (!state.solving && best != null && doneCount > 0 && remaining.isNotEmpty()) {
-                    BasicText(
-                        text = doneCount.toString() + " of " + moves + " recommended moves completed",
-                        style = TextStyle(color = Palette.navy, fontSize = 47.sp, fontWeight = FontWeight.Bold),
-                    )
-                    for (id in state.recommendedTucks().filter { it in tuckedIds }) {
-                        BasicText(
-                            text = "Done: " + id + " tucked",
-                            style = TextStyle(color = Palette.navy, fontSize = 44.sp, fontWeight = FontWeight.Bold),
                         )
                     }
                 }
@@ -1239,11 +1231,26 @@ private fun updateChairs(
             // just above that ghost, and shift it toward the middle of the floor
             // so the volume edge does not cut it off.
             // Sit each badge just in front of its ghost and lower, so the top of the volume does not cut it off.
-            val badgeAt = Pt(shownAt.x + (if (step == 2) 40.0 else -40.0), shownAt.y - (if (far) -8.0 else 46.0))
+            // Put the badge on the middle of its arrow, pushed sideways away from the
+            // chair labels, so the number does not sit on a label or a ghost.
+            val badgeAt = if (len > 1.0) {
+                val midX = (from.x + shownAt.x) / 2.0
+                val midY = (from.y + shownAt.y) / 2.0
+                val px = -dy / len
+                val py = dx / len
+                val side = if (midX + px * 34.0 >= midX - px * 34.0) 1.0 else -1.0
+                Pt(midX + px * side * 34.0, midY + py * side * 34.0)
+            } else {
+                Pt(shownAt.x + 40.0, shownAt.y)
+            }
             tag.editPose {
-                position = positionOf(badgeAt, if (far) 104.0 else 78.0)
+                position = positionOf(badgeAt, 112.0)
                 scaleVector = Vector3(0.81f, 0.81f, 0.81f)
             }
+        }
+        // Lift every chair label above the ghosts, so B2, A3 and B3 stay readable.
+        for ((_, node) in chairs) {
+            node.label?.editPose { position = Vector3(0f, (150.0 * METRES_PER_CM).toFloat(), 0.03f) }
         }
         previewLayer = layer
         placeLayer(content, layer)
@@ -1302,21 +1309,24 @@ private fun updateChairs(
         // and join it to the outer ring with a thin leader line.
         val outerR = if (needCm > freeCm + 0.05) needCm / 2.0 else radius
         // Beside the circle, on the open floor to its left, so the plate stays off the rings and the panel.
-        val plateAt = Pt(door.x - outerR - 78.0, door.y - 6.0)
+        // The plate is 0.34 m wide, about 210 cm in room units, so its centre sits
+        // far enough left that its right edge clears the outer ring.
+        val plateHalfCm = 0.17 / METRES_PER_CM
+        val plateAt = Pt(door.x - outerR - plateHalfCm - 30.0, door.y - 6.0)
         tag.editPose {
             position = positionOf(plateAt, 70.0)
             scaleVector = Vector3(1f, 1f, 1f)
         }
         val leadFrom = Pt(door.x - outerR, door.y)
-        val leadTo = Pt(plateAt.x + 52.0, plateAt.y)
+        val leadTo = Pt(plateAt.x + plateHalfCm, plateAt.y)
         val leadLen = kotlin.math.hypot(leadTo.x - leadFrom.x, leadTo.y - leadFrom.y)
         if (leadLen > 1.0) {
             val leadMid = Pt((leadFrom.x + leadTo.x) / 2.0, (leadFrom.y + leadTo.y) / 2.0)
             box(
                 parent = layer,
-                paint = paint,
-                centre = positionOf(leadMid, 60.0),
-                size = modelVector(2.5 * m, 2.0 * m, leadLen * m),
+                paint = solid("#011F5B"),
+                centre = positionOf(leadMid, 72.0),
+                size = modelVector(6.0 * m, 2.0 * m, leadLen * m),
                 yaw = Math.toDegrees(kotlin.math.atan2(leadTo.x - leadFrom.x, -(leadTo.y - leadFrom.y))),
             )
         }
@@ -1390,6 +1400,11 @@ fun show(
         guestWidthCm = guestWidthCm,
     )
 
+        if (!preview) {
+            for ((_, node) in chairs) {
+                node.label?.editPose { position = Vector3(0f, (H.BACK_TOP_CM * METRES_PER_CM * 1.05).toFloat(), 0.03f) }
+            }
+        }
     updatePreview(content, scene, preview, previewCentres)
     updateTurnRing(content, door, doorTurnCm, turnNeedCm)
     lastPreview = preview
