@@ -82,7 +82,7 @@ const val MOVE_SHEET_WINDOW = "MoveSheetWindow"
 
 private const val MODEL_WINDOW = "ModelWindow"
 
-private const val MODEL_SCALE = 0.1400
+private const val MODEL_SCALE = 0.1280
 private const val METRES_PER_CM = MODEL_SCALE / 100.0
 
 // Pitch of the tabletop view, in degrees from flat.
@@ -1050,6 +1050,39 @@ private fun syncChairHitEntity(
 }
 
 
+
+    private val slideHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var slideTick: Runnable? = null
+    private var sliding: Entity? = null
+
+    /** Short move from the previous A3 pose to the new one, so the slide is visible. */
+    private fun animateSlide(entity: Entity, from: Vector3) {
+        val pose = entity.components.get(TransformComponent::class.java) ?: return
+        val to = pose.position
+        slideTick?.let { slideHandler.removeCallbacks(it) }
+        val start = android.os.SystemClock.uptimeMillis()
+        val duration = 700L
+        val tick = object : Runnable {
+            override fun run() {
+                val t = ((android.os.SystemClock.uptimeMillis() - start).toFloat() / duration).coerceIn(0f, 1f)
+                val e = 1f - (1f - t) * (1f - t)
+                val current = entity.components.get(TransformComponent::class.java) ?: return
+                current.position = Vector3(
+                    from.x + (to.x - from.x) * e,
+                    from.y + (to.y - from.y) * e,
+                    from.z + (to.z - from.z) * e,
+                )
+                entity.components.set(current)
+                if (t < 1f) slideHandler.postDelayed(this, 16L) else sliding = null
+            }
+        }
+        sliding = entity
+        slideTick = tick
+        pose.position = from
+        entity.components.set(pose)
+        slideHandler.post(tick)
+    }
+
 private fun updateChairs(
     scene: SceneSnapshot,
 ) {
@@ -1067,6 +1100,9 @@ private fun updateChairs(
         node.parent.setName("make-room-chair/$id")
 
         if (node.centre != placement.centre) {
+            val slideFrom = if (id == "A3" && node.parent in shown) {
+                node.parent.components.get(TransformComponent::class.java)?.position
+            } else null
             tilted.remove(node.parent)
 
             node.parent.editPose {
@@ -1091,6 +1127,9 @@ private fun updateChairs(
 
             if (node.parent in shown) {
                 tiltIntoView(node.parent)
+            }
+            if (slideFrom != null && node.parent in shown) {
+                animateSlide(node.parent, slideFrom)
             }
 
             node.centre = placement.centre
@@ -1427,9 +1466,9 @@ private fun updateChairs(
         val to = Pt(from.x + side.x * 20.0, from.y + side.y * 20.0)
         val ghost = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
             setBaseColor(Color4.fromSRGBHex("#011F5B"))
-            setOpacity(0.28f)
+            setOpacity(0.55f)
         }
-        val up = 96.0
+        val up = 168.0
         box(parent = layer, paint = ghost, centre = positionOf(to, up), size = modelVector(46.0 * m, 8.0 * m, 44.0 * m), yaw = 0.0)
         val edgePaint = solid("#011F5B")
         for ((ox, oz, sx, sz) in listOf(
@@ -1449,7 +1488,7 @@ private fun updateChairs(
         val len = kotlin.math.hypot(dx, dy)
         if (len > 1.0) {
             val mid = Pt((start.x + end.x) / 2.0, (start.y + end.y) / 2.0)
-            box(parent = layer, paint = edgePaint, centre = positionOf(mid, up), size = modelVector(8.0 * m, 4.0 * m, len * m), yaw = Math.toDegrees(kotlin.math.atan2(dx, -dy)))
+            box(parent = layer, paint = edgePaint, centre = positionOf(mid, up), size = modelVector(12.0 * m, 6.0 * m, len * m), yaw = Math.toDegrees(kotlin.math.atan2(dx, -dy)))
             val ux = dx / len
             val uy = dy / len
             for (sgn in listOf(-1.0, 1.0)) {
@@ -1470,7 +1509,7 @@ private fun updateChairs(
     }
 
     /** When the route fails at a turn, ring that bend in red and name it, apart from the door-turn circle. */
-    private fun updateBlockedBend(content: SpatialViewContent, scene: SceneSnapshot) {
+    private fun updateBlockedBend(content: SpatialViewContent, scene: SceneSnapshot, guestWidthCm: Double, turnNeedCm: Double) {
         dropLayer(blockLayer)
         blockLayer = null
         val leg = listOf(scene.check.toSeat, scene.check.backToDoor).firstOrNull { !it.found && it.blockedByTurn && it.pinch != null } ?: return
@@ -1478,20 +1517,24 @@ private fun updateChairs(
         val layer = Entity()
         val paint = solid("#990000")
         val m = METRES_PER_CM
-        val radius = 22.0
-        for (i in 0 until 20) {
-            val a = 2.0 * Math.PI * i / 20
-            val q = Pt(p.x + radius * kotlin.math.cos(a), p.y + radius * kotlin.math.sin(a))
-            box(parent = layer, paint = paint, centre = positionOf(q, 40.0), size = modelVector(7.0 * m, 4.0 * m, 7.0 * m), yaw = 0.0)
+        val radius = 28.0
+        for (ring in listOf(radius, radius - 6.0)) {
+            for (i in 0 until 28) {
+                val a = 2.0 * Math.PI * i / 28
+                val q = Pt(p.x + ring * kotlin.math.cos(a), p.y + ring * kotlin.math.sin(a))
+                box(parent = layer, paint = paint, centre = positionOf(q, 78.0), size = modelVector(9.0 * m, 5.0 * m, 9.0 * m), yaw = 0.0)
+            }
         }
-        val tag = widePlate(layer, "Blocked bend", "turn too tight", true)
-        val at = Pt(p.x + 150.0, p.y - 10.0)
+        val have = if (leg.blockedByTurn) (leg.tightestTurnCm ?: leg.gapCm) else leg.gapCm
+        val need = if (leg.blockedByTurn) turnNeedCm else guestWidthCm
+        val tag = widePlate(layer, "Blocked · " + cm1(have) + " cm", "needs " + cm1(need) + " cm", true)
+        val at = Pt(p.x - 120.0, p.y - 70.0)
         tag.editPose {
             position = positionOf(at, 80.0)
             scaleVector = Vector3(0.62f, 0.62f, 0.62f)
         }
-        val leadFrom = Pt(p.x + radius, p.y)
-        val leadTo = Pt(at.x - 0.105 / METRES_PER_CM, at.y)
+        val leadFrom = Pt(p.x - radius, p.y)
+        val leadTo = Pt(at.x + 0.11 / METRES_PER_CM, at.y)
         val ll = kotlin.math.hypot(leadTo.x - leadFrom.x, leadTo.y - leadFrom.y)
         if (ll > 1.0) {
             box(
@@ -1582,15 +1625,15 @@ fun show(
         val slid = scene.chairs.firstOrNull { it.chair.id == "A3" }?.shiftCm ?: 0.0
         for ((id, node) in chairs) {
             val dx = when (id) {
-                // After the slide, keep A3 IN over the chair itself, left of the route.
-                "A3" -> if (slid != 0.0) 22.0 else 16.0
-                // B3 IN is wider than B3, so step it right, clear of B2.
-                "B3" -> if (scene.chairs.firstOrNull { it.chair.id == "B3" }?.keptTucked == true) 34.0 else 0.0
+                // After the slide, keep A3 IN over the chair itself.
+                "A3" -> if (slid != 0.0) 0.0 else 16.0
+                // B3 IN sits left of B3, clear of A3 IN.
+                "B3" -> if (scene.chairs.firstOrNull { it.chair.id == "B3" }?.keptTucked == true) -36.0 else 0.0
                 else -> 0.0
             }
             val lift = when {
                 id == "A2" -> 124.0
-                id == "A3" && slid != 0.0 -> 138.0
+                id == "A3" && slid != 0.0 -> 118.0
                 id.startsWith("B") -> 70.0
                 else -> 108.0
             }
@@ -1599,7 +1642,7 @@ fun show(
     }
     updateTurnRing(content, door, doorTurnCm, turnNeedCm)
     updateSlideHint(content, scene, slideHint)
-    updateBlockedBend(content, scene)
+    updateBlockedBend(content, scene, guestWidthCm, turnNeedCm)
     lastPreview = preview
 
     // Only newly constructed pieces remain under staging.
@@ -1616,6 +1659,7 @@ fun show(
 
     // Keep every piece at the pose it was first tilted to, so an edit never turns the model.
     for (piece in shown) {
+        if (piece === sliding) continue
         val saved = tilted[piece] ?: continue
         val pose = piece.components.get(TransformComponent::class.java) ?: continue
         val a = Math.toRadians(VIEW_PITCH)
@@ -1624,7 +1668,7 @@ fun show(
         val base = saved.first
         val baseRot = saved.second
         val lift = if (piece.getName() == "make-room-close" || piece.getParent()?.getName() == "make-room-close") 0f else 0.02f
-        pose.position = Vector3(base.x, base.y * c - base.z * sn + lift - 0.022f, base.y * sn + base.z * c)
+        pose.position = Vector3(base.x, base.y * c - base.z * sn + lift - 0.055f, base.y * sn + base.z * c)
         pose.eulerAngles = EulerAngles(baseRot.pitch + modelAngle(VIEW_PITCH), baseRot.yaw, baseRot.roll)
         piece.components.set(pose)
     }
@@ -1661,7 +1705,7 @@ fun show(
         val lift = if (piece.getName() == "make-room-close") 0f else 0.02f
         pose.position = Vector3(
             base.x,
-            base.y * c - base.z * sn + lift - 0.022f,
+            base.y * c - base.z * sn + lift - 0.055f,
             base.y * sn + base.z * c,
         )
         pose.eulerAngles = EulerAngles(
