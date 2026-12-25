@@ -1657,7 +1657,7 @@ fun show(
             val lift = when {
                 id == "A2" -> 124.0
                 id == "A3" && slid != 0.0 -> 118.0
-                id == "B3" && scene.chairs.firstOrNull { it.chair.id == "B3" }?.keptTucked == true -> 176.0
+                id == "B3" && scene.chairs.firstOrNull { it.chair.id == "B3" }?.keptTucked == true -> 146.0
                 id.startsWith("B") -> 70.0
                 else -> 108.0
             }
