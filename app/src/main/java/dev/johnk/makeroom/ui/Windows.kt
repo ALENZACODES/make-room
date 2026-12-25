@@ -1518,9 +1518,9 @@ private fun updateChairs(
         if (seat != null) {
             val group = Entity()
             group.setName("make-room-a3-destination")
-            val finish = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
-                setBaseColor(Color4.fromSRGBHex("#011F5B"))
-                setOpacity(0.45f)
+            // Opaque, like the real chairs, in the tucked-chair tint so the destination reads as a moved chair.
+            val finish = UnlitMaterial.create(BlendingMode.OPAQUE).apply {
+                setBaseColor(Color4.fromSRGBHex("#697E99"))
             }
             val legPaint = solid("#697E99")
             val partIds = listOf("A3", "A3-back") + List(4) { "A3-leg$it" }
