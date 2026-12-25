@@ -36,33 +36,61 @@ object DinnerState {
 
     val room: Room get() = rooms[roomIndex]
 
-    var result: DinnerResult by mutableStateOf(solve())
+    private data class Key(val roomId: String, val guest: GuestProfile, val seatId: String)
+
+    private val cache = java.util.concurrent.ConcurrentHashMap<Key, DinnerResult>()
+    private val warmer = Executors.newSingleThreadExecutor { r -> Thread(r, "make-room-warm").apply { priority = Thread.MIN_PRIORITY } }
+
+    /** The plan for the current seat, or null while it is being worked out. Never an older seat's plan. */
+    var result: DinnerResult? by mutableStateOf(null)
         private set
 
-    private fun solve(): DinnerResult = DinnerSolver(room, guest).solve(seatId)
+    /** True while a new plan is being worked out after a change. */
+    var solving by mutableStateOf(true)
+        private set
 
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "make-room-solver") }
     private val mainHandler = Handler(Looper.getMainLooper())
     private var solveCount = 0
 
-    /** True while a new plan is being worked out after a change. */
-    var solving by mutableStateOf(false)
-        private set
+    init {
+        warmUp()
+        recompute()
+    }
+
+    /** Works out every seat of every room for the current guest space ahead of time, one solver per room. */
+    private fun warmUp() {
+        val g = guest
+        for (r in rooms) warmer.execute {
+            val solver = DinnerSolver(r, g)
+            for (c in r.chairs) {
+                val k = Key(r.id, g, c.id)
+                if (!cache.containsKey(k)) cache[k] = solver.solve(c.id)
+            }
+        }
+    }
 
     /**
-     * Works the plan out again off the main thread. On the emulator the search can take longer than
-     * the input timeout, so doing it on the main thread made the app stop responding. Only the
-     * newest request updates the windows, so quick repeated taps cannot show an older plan.
+     * Works the plan out again off the main thread, or takes it from the cache at once. The old
+     * result is cleared first, so no window shows the previous seat's plan while the new one is
+     * worked out. Only the newest request updates the windows.
      */
     private fun recompute() {
         if (room.chairs.none { it.id == seatId }) seatId = room.chairs.first().id
         val ticket = ++solveCount
+        val key = Key(room.id, guest, seatId)
         val roomNow = room
-        val guestNow = guest
-        val seatNow = seatId
+        val hit = cache[key]
+        if (hit != null) {
+            result = hit
+            if (hit.best == null) showPlan = false
+            solving = false
+            return
+        }
+        result = null
         solving = true
         worker.execute {
-            val solved = DinnerSolver(roomNow, guestNow).solve(seatNow)
+            val solved = cache[key] ?: DinnerSolver(roomNow, key.guest).solve(key.seatId).also { cache[key] = it }
             mainHandler.post {
                 if (ticket == solveCount) {
                     result = solved
@@ -71,6 +99,26 @@ object DinnerState {
                 }
             }
         }
+    }
+
+    /** 0, 1, 2 = introduction step; 3 = done. */
+    var introStep by mutableStateOf(0)
+        private set
+
+    fun advanceIntro(from: Int) {
+        if (introStep == from) introStep = from + 1
+    }
+
+    fun skipIntro() {
+        introStep = 3
+    }
+
+    /** True when the 3D tabletop model is shown in the Room window instead of the flat map. */
+    var show3d by mutableStateOf(true)
+        private set
+
+    fun set3dShown(shown: Boolean) {
+        show3d = shown
     }
 
     fun chooseRoom(index: Int) {
@@ -83,22 +131,26 @@ object DinnerState {
 
     fun chooseSeat(id: String) {
         if (room.chairs.none { it.id == id }) return
+        advanceIntro(0)
         seatId = id
         showPlan = false
         recompute()
     }
 
     fun chooseMoment(m: Moment) {
+        advanceIntro(1)
         moment = m
     }
 
     fun stepMoment(delta: Int) {
         val all = Moment.entries
+        advanceIntro(1)
         moment = all[(moment.ordinal + delta).coerceIn(0, all.size - 1)]
     }
 
     fun setPlanShown(shown: Boolean) {
-        showPlan = shown && result.best != null
+        if (shown) advanceIntro(2)
+        showPlan = shown && result?.best != null
     }
 
     /** Changes one guest measurement, kept within sensible bounds, and solves again. */
@@ -116,8 +168,18 @@ object DinnerState {
         recompute()
     }
 
+    private var sceneCache: Pair<String, SceneSnapshot>? = null
+    private val scenes = HashMap<String, DinnerScene>()
+
+    /** The drawn scene for the current state. Kept until the state changes, so windows share one build. */
+    @Synchronized
     fun scene(): SceneSnapshot {
-        val changes = if (showPlan) result.best?.changes ?: emptyList() else emptyList()
-        return DinnerScene(room, guest).snapshot(moment, seatId, changes, showPlan)
+        val changes = if (showPlan) result?.best?.changes ?: emptyList() else emptyList()
+        val key = listOf(room.id, guest, seatId, moment, showPlan, changes).toString()
+        sceneCache?.let { if (it.first == key) return it.second }
+        val scene = scenes.getOrPut(room.id + guest) { DinnerScene(room, guest) }
+        val snap = scene.snapshot(moment, seatId, changes, showPlan && result?.best != null)
+        sceneCache = key to snap
+        return snap
     }
 }
