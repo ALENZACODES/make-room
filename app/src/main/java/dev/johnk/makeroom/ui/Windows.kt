@@ -327,7 +327,10 @@ private fun ModelWindow() {
                     BasicText(
                         text = if (partial) {
                             "Done: " + state.recommendedTucks().filter { it in tuckedIds }.joinToString(", ") +
-                                " tucked · " + doneCount + " of " + moves
+                                " tucked · " + doneCount + " of " + moves +
+                                if (state.previewPlan && remaining.isNotEmpty()) {
+                                    " · " + remaining.mapIndexed { i, id -> (i + 1).toString() + " Tuck " + id }.joinToString(", ")
+                                } else ""
                         } else if (state.showPlan && allOpen) {
                             moves.toString() + " chairs moved · Minimum solution"
                         } else {
@@ -338,7 +341,7 @@ private fun ModelWindow() {
                 }
                 if (doorFree > 1.0) {
                     val shortTurn = turnNeed - doorFree
-                    BasicText(
+                    if (!state.whyOpen) BasicText(
                         text = if (shortTurn > 0.05) "Door turning clearance insufficient" else "Door turning clearance fits",
                         style = TextStyle(color = if (shortTurn > 0.05) Palette.red else Palette.navy, fontSize = 47.sp, fontWeight = FontWeight.Bold),
                     )
@@ -346,14 +349,14 @@ private fun ModelWindow() {
                         text = "Door turn · " + cm1(doorFree) + " of " + cm1(turnNeed) + " cm" + if (shortTurn > 0.05) " · " + cm1(shortTurn) + " cm short" else "",
                         style = TextStyle(color = if (shortTurn > 0.05) Palette.red else Palette.navy, fontSize = 42.sp, fontWeight = FontWeight.Bold),
                     )
-                    if (shortTurn > 0.05) {
+                    if (shortTurn > 0.05 && !state.whyOpen) {
                         BasicText(
                             text = "No allowed chair move reaches " + cm1(turnNeed) + " cm at the door.",
                             style = TextStyle(color = Palette.navy, fontSize = 47.sp),
                         )
                     }
                 }
-                if (state.previewPlan && best != null) {
+                if (state.previewPlan && best != null && !partial) {
                     val steps = remaining.map { dev.johnk.makeroom.core.ChairChange.KeepTucked(it) }
                     if (steps.isNotEmpty()) {
                         BasicText(
@@ -398,15 +401,18 @@ private fun ModelWindow() {
                         )
                     }
                 BasicText(
-                    text = if (state.whyOpen) "Hide why three chairs" else "Why three chairs?",
+                    text = if (state.whyOpen) "Hide why" else "Why three chairs?",
                     modifier = Modifier.background(Palette.white, RoundedCornerShape(10.dp)).clickable { state.showWhy(!state.whyOpen) }.padding(horizontal = 12.dp, vertical = 8.dp),
                     style = TextStyle(color = Palette.navy, fontSize = 39.sp, fontWeight = FontWeight.Bold),
                 )
                 }
                 if (state.whyOpen) {
-                    for (line in state.smallerCombinations()) {
-                        BasicText(text = line, style = TextStyle(color = Palette.navy, fontSize = 47.sp, fontWeight = FontWeight.Bold))
+                    // One short line, so the panel stays low enough that the back chair labels stay in view.
+                    val why = state.smallerCombinations().joinToString("  ·  ") { line ->
+                        line.replace(" combinations open all four moments", "")
+                            .replace(" opens all four moments, both directions", " opens all four")
                     }
+                    BasicText(text = why, style = TextStyle(color = Palette.navy, fontSize = 28.sp, fontWeight = FontWeight.Bold))
                 }
                 val rows = listOf(
                     scene.chairs.filter { it.chair.id.startsWith("B") } +
@@ -1248,7 +1254,7 @@ private fun updateChairs(
         }
         // Lift every chair label above the ghosts, so B2, A3 and B3 stay readable.
         for ((_, node) in chairs) {
-            node.label?.editPose { position = Vector3(0f, (118.0 * METRES_PER_CM).toFloat(), 0.03f) }
+            node.label?.editPose { position = Vector3(0f, (108.0 * METRES_PER_CM).toFloat(), 0.03f) }
         }
         previewLayer = layer
         placeLayer(content, layer)
