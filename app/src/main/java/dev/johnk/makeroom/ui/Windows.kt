@@ -520,7 +520,7 @@ private class Tabletop(
 private val hitMeshes =
     mutableMapOf<Double, MeshResource>()
 
-private val hitMaterial by lazy {
+private fun hitMaterial(): UnlitMaterial =
     UnlitMaterial.create(
         BlendingMode.TRANSPARENT,
     ).apply {
@@ -530,7 +530,6 @@ private val hitMaterial by lazy {
 
         setOpacity(0.01f)
     }
-}
 
 private fun hitMesh(
     radiusCm: Double,
@@ -935,7 +934,7 @@ private fun syncChairHitEntity(
 
     val proxy = ModelEntity(
         hitMesh(zone.radiusCm),
-        hitMaterial,
+        hitMaterial(),
     )
 
     proxy.setName("make-room-hit/${zone.id}")
