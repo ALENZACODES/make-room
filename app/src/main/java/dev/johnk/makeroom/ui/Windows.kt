@@ -296,20 +296,35 @@ private fun ModelWindow() {
                     style = TextStyle(color = Palette.navy, fontSize = 47.sp, fontWeight = FontWeight.Bold),
                 )
                 val widthShort = issue?.pinch != null && issue.blockedByTurn.not() && issue.gapCm + 0.05 < guestWidthCm
-                val headline = when {
-                    allOpen -> "Route open · 4/4 moments"
-                    scene.check.ok -> "Route open"
-                    issue?.blockedByTurn == true -> "Route blocked — turn too tight"
-                    widthShort -> "Route blocked — " + cm1(guestWidthCm - issue!!.gapCm) + " cm short"
-                    else -> "Route blocked"
-                }
                 val doorFree = minOf(scene.check.toSeat.doorTurnCm, scene.check.backToDoor.doorTurnCm)
                 val turnNeed = state.guest.turningDiameterCm
+                val openMoments = dev.johnk.makeroom.core.Moment.entries.count { state.sceneFor(it).check.ok }
+                val tuckedIdsEarly = scene.chairs.filter { it.keptTucked }.map { it.chair.id }.toSet()
+                val remainingEarly = state.recommendedTucks().filter { it !in tuckedIdsEarly }
+                val verdict = dev.johnk.makeroom.core.accessVerdict(
+                    routeOpenMoments = openMoments,
+                    momentCount = dev.johnk.makeroom.core.Moment.entries.size,
+                    currentRouteOpen = scene.check.ok,
+                    doorFreeCm = doorFree,
+                    turnNeedCm = turnNeed,
+                    movesApplied = (moves - remainingEarly.size).coerceAtLeast(0),
+                    movesTotal = moves,
+                    routeShortCm = if (widthShort) guestWidthCm - issue!!.gapCm else null,
+                    blockedByTurn = issue?.blockedByTurn == true,
+                )
                 BasicText(
-                    text = headline,
+                    text = verdict.overall,
+                    style = TextStyle(
+                        color = if (!scene.check.ok || verdict.turningShort) Palette.red else Palette.navy,
+                        fontSize = 48.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                )
+                BasicText(
+                    text = verdict.route,
                     style = TextStyle(
                         color = if (scene.check.ok) Palette.navy else Palette.red,
-                        fontSize = 52.sp,
+                        fontSize = 42.sp,
                         fontWeight = FontWeight.Bold,
                     ),
                 )
@@ -331,6 +346,8 @@ private fun ModelWindow() {
                                 if (state.previewPlan && remaining.isNotEmpty()) {
                                     " · " + remaining.mapIndexed { i, id -> (i + 1).toString() + " Tuck " + id }.joinToString(", ")
                                 } else ""
+                        } else if (moves > 0 && remaining.isEmpty()) {
+                            moves.toString() + " of " + moves + " moves applied"
                         } else if (state.showPlan && allOpen) {
                             moves.toString() + " chairs moved · Minimum solution"
                         } else {
@@ -339,22 +356,19 @@ private fun ModelWindow() {
                         style = TextStyle(color = Palette.navy, fontSize = 47.sp, fontWeight = FontWeight.Bold),
                     )
                 }
-                if (doorFree > 1.0) {
-                    val shortTurn = turnNeed - doorFree
-                    if (!state.whyOpen) BasicText(
-                        text = if (shortTurn > 0.05) "Door turning clearance insufficient" else "Door turning clearance fits",
-                        style = TextStyle(color = if (shortTurn > 0.05) Palette.red else Palette.navy, fontSize = 47.sp, fontWeight = FontWeight.Bold),
-                    )
+                BasicText(
+                    text = verdict.turning,
+                    style = TextStyle(
+                        color = if (verdict.turningShort) Palette.red else Palette.navy,
+                        fontSize = 40.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                )
+                if (verdict.turningShort && !state.whyOpen && verdict.moves != null) {
                     BasicText(
-                        text = "Door turn · " + cm1(doorFree) + " of " + cm1(turnNeed) + " cm" + if (shortTurn > 0.05) " · " + cm1(shortTurn) + " cm short" else "",
-                        style = TextStyle(color = if (shortTurn > 0.05) Palette.red else Palette.navy, fontSize = 42.sp, fontWeight = FontWeight.Bold),
+                        text = "No remaining chair adjustment clears the door turn.",
+                        style = TextStyle(color = Palette.navy, fontSize = 36.sp),
                     )
-                    if (shortTurn > 0.05 && !state.whyOpen) {
-                        BasicText(
-                            text = "No allowed chair move reaches " + cm1(turnNeed) + " cm at the door.",
-                            style = TextStyle(color = Palette.navy, fontSize = 47.sp),
-                        )
-                    }
                 }
                 if (state.previewPlan && best != null && !partial) {
                     val steps = remaining.map { dev.johnk.makeroom.core.ChairChange.KeepTucked(it) }
