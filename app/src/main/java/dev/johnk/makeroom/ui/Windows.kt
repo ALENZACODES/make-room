@@ -279,6 +279,7 @@ private fun ModelWindow() {
             }
 
             Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(36.dp))
             val issue = scene.blockedLeg()
             val best = state.result?.best
             val moves = best?.peopleAsked ?: 0
@@ -286,9 +287,9 @@ private fun ModelWindow() {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .padding(horizontal = 10.dp, vertical = 2.dp)
                     .background(Palette.white, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 14.dp, vertical = 4.dp),
             ) {
                 BasicText(
                     text = state.moment.label.uppercase() + "  ·  SEAT " + state.seatId,
@@ -304,10 +305,6 @@ private fun ModelWindow() {
                 }
                 val doorFree = minOf(scene.check.toSeat.doorTurnCm, scene.check.backToDoor.doorTurnCm)
                 val turnNeed = state.guest.turningDiameterCm
-                BasicText(
-                    text = "Route",
-                    style = TextStyle(color = Palette.navy, fontSize = 36.sp, fontWeight = FontWeight.Bold),
-                )
                 BasicText(
                     text = headline,
                     style = TextStyle(
@@ -327,17 +324,13 @@ private fun ModelWindow() {
                         text = if (state.showPlan && allOpen) {
                             moves.toString() + " chairs moved · Minimum solution"
                         } else {
-                            moves.toString() + " chair moves needed. No smaller set opens all four moments."
+                            moves.toString() + " chair moves needed. No smaller set opens all four."
                         },
                         style = TextStyle(color = Palette.navy, fontSize = 47.sp, fontWeight = FontWeight.Bold),
                     )
                 }
                 if (doorFree > 1.0) {
                     val shortTurn = turnNeed - doorFree
-                    BasicText(
-                        text = "Turning",
-                        style = TextStyle(color = Palette.navy, fontSize = 36.sp, fontWeight = FontWeight.Bold),
-                    )
                     BasicText(
                         text = if (shortTurn > 0.05) "Door turning clearance insufficient" else "Door turning clearance fits",
                         style = TextStyle(color = if (shortTurn > 0.05) Palette.red else Palette.navy, fontSize = 47.sp, fontWeight = FontWeight.Bold),
@@ -370,23 +363,25 @@ private fun ModelWindow() {
                 }
                 if (state.previewPlan && best != null) {
                     val steps = remaining.map { dev.johnk.makeroom.core.ChairChange.KeepTucked(it) }
-                    steps.forEachIndexed { i, change ->
+                    if (steps.isNotEmpty()) {
                         BasicText(
-                            text = (i + 1).toString() + "  Tuck " + change.chairId + " toward the table",
+                            text = steps.mapIndexed { i, change -> (i + 1).toString() + " Tuck " + change.chairId }.joinToString("   "),
                             style = TextStyle(color = Palette.navy, fontSize = 44.sp, fontWeight = FontWeight.Bold),
                         )
                     }
                 }
                 val applied = allOpen && (state.showPlan || state.handTucked.isNotEmpty())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (!applied) BasicText(
+                val whyOpen = remember { mutableStateOf(false) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val planReady = !state.solving && best != null
+                    if (!applied && planReady) BasicText(
                         text = if (state.previewPlan) "Hide preview" else "Preview moves",
                         modifier = Modifier.background(Palette.navy, RoundedCornerShape(10.dp)).clickable {
                             state.setPreview(!state.previewPlan)
                         }.padding(horizontal = 14.dp, vertical = 10.dp),
                         style = TextStyle(color = Palette.white, fontSize = 44.sp, fontWeight = FontWeight.Bold),
                     )
-                    if (!applied) BasicText(
+                    if (!applied && planReady) BasicText(
                         text = if (remaining.size == moves) "Apply all " + moves else "Apply remaining " + remaining.size,
                         modifier = Modifier.background(Palette.navy, RoundedCornerShape(10.dp)).clickable {
                             state.applyRecommended()
@@ -411,26 +406,25 @@ private fun ModelWindow() {
                             style = TextStyle(color = Palette.navy, fontSize = 44.sp, fontWeight = FontWeight.Bold),
                         )
                     }
-                }
-                val whyOpen = remember { mutableStateOf(false) }
                 BasicText(
                     text = if (whyOpen.value) "Hide why three chairs" else "Why three chairs?",
-                    modifier = Modifier.padding(top = 6.dp).background(Palette.white, RoundedCornerShape(10.dp)).clickable { whyOpen.value = !whyOpen.value }.padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.background(Palette.white, RoundedCornerShape(10.dp)).clickable { whyOpen.value = !whyOpen.value }.padding(horizontal = 12.dp, vertical = 8.dp),
                     style = TextStyle(color = Palette.navy, fontSize = 39.sp, fontWeight = FontWeight.Bold),
                 )
+                }
                 if (whyOpen.value) {
                     for (line in state.smallerCombinations()) {
                         BasicText(text = line, style = TextStyle(color = Palette.navy, fontSize = 47.sp, fontWeight = FontWeight.Bold))
                     }
                 }
                 val rows = listOf(
-                    scene.chairs.filter { it.chair.id.startsWith("B") },
-                    scene.chairs.filter { it.chair.id.startsWith("A") },
+                    scene.chairs.filter { it.chair.id.startsWith("B") } +
+                        scene.chairs.filter { it.chair.id.startsWith("A") },
                 )
                 for (rowChairs in rows) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         for (placement in rowChairs) {
                             val id = placement.chair.id
