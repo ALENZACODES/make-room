@@ -1248,7 +1248,7 @@ private fun updateChairs(
         }
         // Lift every chair label above the ghosts, so B2, A3 and B3 stay readable.
         for ((_, node) in chairs) {
-            node.label?.editPose { position = Vector3(0f, (150.0 * METRES_PER_CM).toFloat(), 0.03f) }
+            node.label?.editPose { position = Vector3(0f, (118.0 * METRES_PER_CM).toFloat(), 0.03f) }
         }
         previewLayer = layer
         placeLayer(content, layer)
