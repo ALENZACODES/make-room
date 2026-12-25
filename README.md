@@ -45,7 +45,7 @@ These are clearance values for routes and turning spaces, not measurements of an
 ## Modules
 
 - `core`: plain Kotlin. Room model, grid, route check, plan search, and the scene data the windows draw, including the boxes for the 3D model. No headset libraries, so it runs and tests on a normal computer.
-- `app`: the PICO Spatial SDK app (Kotlin, SpatialUI) with the windows. The 3D model and the life-size view are drawn in the SDK's 3D view from the boxes that `core` produces.
+- `app`: the PICO Spatial SDK app (Kotlin, SpatialUI) with the windows. The 3D model and the life-size view are drawn as shaded 3D boxes on a canvas from the boxes that `core` produces.
 
 ## Build
 

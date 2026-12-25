@@ -22,10 +22,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.pico.spatial.ui.design.Button
+import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.SegmentSlider
 import com.pico.spatial.ui.design.Text
-import com.pico.spatial.ui.design.ToggleButton
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import dev.johnk.makeroom.core.Ada2010
 import dev.johnk.makeroom.core.ChairChange
@@ -55,7 +55,14 @@ private fun ActionButton(label: String, onClick: () -> Unit) {
 /** A choice button that is filled when it is the current choice. */
 @Composable
 private fun ChoiceButton(label: String, selected: Boolean, onClick: () -> Unit) {
-    ToggleButton(checked = selected, onCheckedChange = { onClick() }) { Text(label) }
+    if (selected) {
+        Button(
+            onClick = onClick,
+            colors = ButtonDefaults.buttonColors(Palette.navy, Palette.white),
+        ) { Text(label) }
+    } else {
+        Button(onClick = onClick) { Text(label) }
+    }
 }
 
 @Composable
@@ -162,10 +169,11 @@ fun RoomWindow(modifier: Modifier = Modifier) {
         }
         Spacer(Modifier.width(16.dp))
         if (state.show3d) {
-            RoomModelView(
-                boxes = scene.boxes(state.room),
-                lifeSize = false,
-                onSeatTap = { state.chooseSeat(it) },
+            val boxes = scene.boxes(state.room)
+            BoxModelView(
+                boxes = boxes,
+                labels = chairLabels(scene, boxes),
+                onBoxTap = { state.chooseSeat(it) },
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             )
         } else {
@@ -206,13 +214,15 @@ fun LifeSizeWindow(modifier: Modifier = Modifier) {
         Text("Stand in the room, life size", style = PicoTheme.typography.titleLarge)
         Body(
             "Seat " + state.seatId + ", " + state.moment.label.lowercase() + (if (state.showPlan) ", with the plan." else ", as it is.") +
-                " The route is drawn " + cm1(state.guest.widthCm) + " cm wide, the width the guest needs.",
+                " A 3D view of the room drawn to scale, with the route " + cm1(state.guest.widthCm) + " cm wide, the width the guest needs.",
         )
-        RoomModelView(
-            boxes = scene.boxes(state.room, scale = 1.0, origin = state.room.entrance, routeWidthCm = state.guest.widthCm),
-            lifeSize = true,
-            onSeatTap = { state.chooseSeat(it) },
+        val boxes = scene.boxes(state.room, scale = 1.0, origin = state.room.entrance, routeWidthCm = state.guest.widthCm)
+        BoxModelView(
+            boxes = boxes,
+            labels = chairLabels(scene, boxes),
+            onBoxTap = { state.chooseSeat(it) },
             modifier = Modifier.weight(1f).fillMaxWidth(),
+            pitchDeg = 32.0,
         )
     }
 }
@@ -402,3 +412,7 @@ private fun SizeRow(label: String, value: Double, note: String, onStep: (Double)
     Body(note)
     Spacer(Modifier.height(6.dp))
 }
+
+/** Chair ids with the seat box drawn for each, so a tap on a chair can pick that seat. */
+private fun chairLabels(scene: dev.johnk.makeroom.core.SceneSnapshot, boxes: List<dev.johnk.makeroom.core.Box3>): List<Pair<String, dev.johnk.makeroom.core.Box3>> =
+    scene.chairs.mapNotNull { cp -> boxes.firstOrNull { it.id == cp.chair.id }?.let { cp.chair.id to it } }
