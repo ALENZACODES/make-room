@@ -1231,20 +1231,19 @@ private fun updateChairs(
             // just above that ghost, and shift it toward the middle of the floor
             // so the volume edge does not cut it off.
             // Sit each badge just in front of its ghost and lower, so the top of the volume does not cut it off.
-            // Put the badge on the middle of its arrow, pushed sideways away from the
-            // chair labels, so the number does not sit on a label or a ghost.
+            // Put the badge at the tail of its arrow, on the open floor in front of
+            // the chair, below the chair label, so the number stays clear of labels and ghosts.
             val badgeAt = if (len > 1.0) {
-                val midX = (from.x + shownAt.x) / 2.0
-                val midY = (from.y + shownAt.y) / 2.0
-                val px = -dy / len
-                val py = dx / len
-                val side = if (midX + px * 34.0 >= midX - px * 34.0) 1.0 else -1.0
-                Pt(midX + px * side * 34.0, midY + py * side * 34.0)
+                val ux = dx / len
+                val uy = dy / len
+                // A far-side chair has the back wall behind it, so its badge steps
+                // sideways off the arrow instead of back toward the wall.
+                if (far) Pt(from.x + 58.0, from.y) else Pt(from.x - ux * 62.0, from.y - uy * 62.0)
             } else {
-                Pt(shownAt.x + 40.0, shownAt.y)
+                Pt(from.x, from.y - 62.0)
             }
             tag.editPose {
-                position = positionOf(badgeAt, 112.0)
+                position = positionOf(badgeAt, 100.0)
                 scaleVector = Vector3(0.81f, 0.81f, 0.81f)
             }
         }
@@ -1317,7 +1316,7 @@ private fun updateChairs(
             position = positionOf(plateAt, 70.0)
             scaleVector = Vector3(1f, 1f, 1f)
         }
-        val leadFrom = Pt(door.x - outerR, door.y)
+        val leadFrom = Pt(door.x - outerR + 36.0, door.y)
         val leadTo = Pt(plateAt.x + plateHalfCm, plateAt.y)
         val leadLen = kotlin.math.hypot(leadTo.x - leadFrom.x, leadTo.y - leadFrom.y)
         if (leadLen > 1.0) {
