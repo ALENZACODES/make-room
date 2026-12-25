@@ -100,7 +100,7 @@ internal fun SpatialAppScope.registerModelWindow() {
         form = Form.Volumetric,
         properties = {
             defaultSize = WindowContainerSize(
-                1.0f,
+                1.22f,
                 1.0f,
                 1.0f,
                 LengthUnit.Meters,
@@ -427,10 +427,17 @@ private fun ModelWindow() {
                             style = TextStyle(color = Palette.navy, fontSize = 44.sp, fontWeight = FontWeight.Bold),
                         )
                     }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 BasicText(
                     text = if (state.whyOpen) "Hide why" else "Why three chairs?",
-                    modifier = Modifier.background(Palette.white, RoundedCornerShape(10.dp)).clickable { state.showWhy(!state.whyOpen) }.padding(horizontal = 12.dp, vertical = 8.dp),
-                    style = TextStyle(color = Palette.navy, fontSize = 39.sp, fontWeight = FontWeight.Bold),
+                    modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(10.dp)).background(Palette.white, RoundedCornerShape(10.dp)).clickable { state.showWhy(!state.whyOpen) }.padding(horizontal = 14.dp, vertical = 10.dp),
+                    style = TextStyle(color = Palette.navy, fontSize = 44.sp, fontWeight = FontWeight.Bold),
+                )
+                BasicText(
+                    text = "Back to Room",
+                    modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(10.dp)).background(Palette.white, RoundedCornerShape(10.dp)).clickable { close() }.padding(horizontal = 14.dp, vertical = 10.dp),
+                    style = TextStyle(color = Palette.navy, fontSize = 44.sp, fontWeight = FontWeight.Bold),
                 )
                 }
                 if (state.whyOpen) {
@@ -672,10 +679,10 @@ private fun addClosePad(
     pad.setName("make-room-close")
 
     pad.editPose {
-        // To the right of the button row, so the pad does not cover the chair buttons.
+        // Above and to the right of the panel, so the pad does not cover the panel or the chair buttons.
         position = Vector3(
-            0.44f,
-            -0.25f,
+            0.62f,
+            -0.02f,
             0.22f,
         )
 
@@ -1277,9 +1284,20 @@ private fun updateChairs(
                 scaleVector = Vector3(0.81f, 0.81f, 0.81f)
             }
         }
-        // Lift every chair label above the ghosts, so B2, A3 and B3 stay readable.
-        for ((_, node) in chairs) {
-            node.label?.editPose { position = Vector3(0f, (108.0 * METRES_PER_CM).toFloat(), 0.03f) }
+        // Lift labels clear of the chair backs. Spread A2 and A3 apart so their plates do not touch,
+        // including after A3 slides along the table.
+        for ((id, node) in chairs) {
+            val slid = scene.chairs.firstOrNull { it.chair.id == "A3" }?.shiftCm ?: 0.0
+            val dx = when (id) {
+                "A3" -> if (slid != 0.0) 36.0 else 18.0
+                else -> 0.0
+            }
+            val lift = when {
+                id == "A2" -> 124.0
+                id == "A3" && slid != 0.0 -> 132.0
+                else -> 108.0
+            }
+            node.label?.editPose { position = Vector3((dx * METRES_PER_CM).toFloat(), (lift * METRES_PER_CM).toFloat(), 0.03f) }
         }
         previewLayer = layer
         placeLayer(content, layer)
@@ -1435,6 +1453,22 @@ fun show(
             }
         }
     updatePreview(content, scene, preview, previewCentres)
+    run {
+        val slid = scene.chairs.firstOrNull { it.chair.id == "A3" }?.shiftCm ?: 0.0
+        for ((id, node) in chairs) {
+            val dx = when (id) {
+                "A3" -> if (slid != 0.0) 40.0 else 16.0
+                else -> 0.0
+            }
+            val lift = when {
+                id == "A2" -> 124.0
+                id == "A3" && slid != 0.0 -> 136.0
+                id.startsWith("B") -> 112.0
+                else -> 108.0
+            }
+            node.label?.editPose { position = Vector3((dx * METRES_PER_CM).toFloat(), (lift * METRES_PER_CM).toFloat(), 0.03f) }
+        }
+    }
     updateTurnRing(content, door, doorTurnCm, turnNeedCm)
     lastPreview = preview
 
@@ -1448,7 +1482,7 @@ fun show(
         shown.add(piece)
     }
 
-    addClosePad(content)
+    // Back to Room is a panel button, so the pad does not cover the panel.
 
     // Keep every piece at the pose it was first tilted to, so an edit never turns the model.
     for (piece in shown) {
