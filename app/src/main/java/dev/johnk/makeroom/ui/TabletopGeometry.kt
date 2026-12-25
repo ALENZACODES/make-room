@@ -343,6 +343,14 @@ internal fun SceneSnapshot.modelMarks(
 
             if (leg.found) continue
 
+            // A failed leg is drawn red along its whole length, so the blocked route reads as blocked
+            // even where the gap is only too narrow and no cell is fully blocked.
+            joinedStrip(
+                Layer3D.BLOCKED,
+                ribbonWidthCm + 4.0,
+            )
+            continue
+
             // Inspect only the failed leg.
             // Split it at grid boundaries so a blocked section
             // does not colour the entire route red.
@@ -364,9 +372,13 @@ internal fun SceneSnapshot.modelMarks(
 
                 val cell = cellAt(middle)
 
+                // A narrow gap can block the guest without any cell being fully blocked,
+                // so the stretch around the pinch counts as the blocked segment too.
+                val nearPinch = leg.pinch?.let { kotlin.math.hypot(middle.x - it.x, middle.y - it.y) <= 40.0 } ?: false
                 val isBlocked =
                     cell in blocked ||
-                        (pinchCell != null && cell == pinchCell)
+                        (pinchCell != null && cell == pinchCell) ||
+                        nearPinch
 
                 if (isBlocked) {
                     if (redFrom < 0.0) {
@@ -445,6 +457,16 @@ private fun addPinchRing(
             length = 10.5 * tangentLength,
             width = 4.0,
             yaw = yaw,
+        )
+    }
+    // An X across the pinch, above the route.
+    for (deg in listOf(45.0, 135.0)) {
+        pieces += FloorPiece(
+            layer = Layer3D.RING,
+            centre = centre,
+            length = 30.0,
+            width = 5.0,
+            yaw = deg,
         )
     }
 }

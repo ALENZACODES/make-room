@@ -157,7 +157,7 @@ private fun ModelWindow() {
         }
 
         BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(bottom = 8.dp)) {
-        val lockedModelHeight = (maxHeight - 876.dp).coerceAtLeast(200.dp)
+        val lockedModelHeight = (maxHeight - (if (state.whyOpen) 956.dp else 876.dp)).coerceAtLeast(200.dp)
         Column(
             modifier = Modifier.fillMaxSize(),
         ) {
@@ -295,7 +295,7 @@ private fun ModelWindow() {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(860.dp)
+                    .height(if (state.whyOpen) 940.dp else 860.dp)
                     .padding(horizontal = 10.dp, vertical = 2.dp)
                     .background(Palette.white, RoundedCornerShape(12.dp))
                     .padding(horizontal = 14.dp, vertical = 4.dp),
@@ -390,7 +390,7 @@ private fun ModelWindow() {
                 if (verdict.turningShort && !state.whyOpen && verdict.moves != null) {
                     BasicText(
                         text = "Slide A3 left 20 cm to clear the turn.",
-                        style = TextStyle(color = Palette.navy, fontSize = 59.sp),
+                        style = TextStyle(color = Palette.navy, fontSize = 77.sp, fontWeight = FontWeight.Bold),
                     )
                 }
                 if (state.previewPlan && best != null && !partial) {
@@ -700,41 +700,52 @@ private fun footprintPlate(parent: Entity, widthM: Float, depthM: Float): Entity
 }
 
 
-private fun destinationPlate(parent: Entity): Entity {
-    // Flat floor mark: pale fill so it reads as a translucent outline, navy chair at the landing
-    // spot on the left, arrow from the current A3 spot on the right. No text on this plate.
-    val bmp = android.graphics.Bitmap.createBitmap(900, 520, android.graphics.Bitmap.Config.ARGB_8888)
+
+private fun pinchPlate(parent: Entity): Entity {
+    // White disc with a red X, so the pinch reads on top of the red route and the chair labels.
+    val bmp = android.graphics.Bitmap.createBitmap(256, 256, android.graphics.Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(bmp)
-    canvas.drawColor(android.graphics.Color.rgb(236, 240, 246))
+    canvas.drawColor(android.graphics.Color.WHITE)
+    val red = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    red.color = android.graphics.Color.rgb(153, 0, 0)
+    red.style = android.graphics.Paint.Style.STROKE
+    red.strokeWidth = 22f
+    canvas.drawCircle(128f, 128f, 112f, red)
+    red.strokeWidth = 34f
+    canvas.drawLine(62f, 62f, 194f, 194f, red)
+    canvas.drawLine(194f, 62f, 62f, 194f, red)
+    val mat = UnlitMaterial.create(BlendingMode.OPAQUE)
+    mat.setBaseColor(Color4.fromSRGBHex("#FFFFFF"))
+    mat.setBaseColorTexture(TextureResource.create(bmp))
+    val plate = ModelEntity(MeshResource.createPlane(0.055f, 0.055f, 0.002f), mat)
+    plate.setName("make-room-turn-label")
+    check(parent.addChild(plate))
+    return plate
+}
+
+private fun destinationPlate(parent: Entity): Entity {
+    // Chair-shaped landing mark: pale navy seat with a backrest bar, thick navy border, and a navy arrow
+    // from the current A3 spot on the right toward the chair on the left.
+    val bmp = android.graphics.Bitmap.createBitmap(900, 560, android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bmp)
+    canvas.drawColor(android.graphics.Color.WHITE)
     val navy = android.graphics.Color.rgb(1, 31, 91)
     val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-    fill.color = android.graphics.Color.rgb(214, 222, 236)
+    fill.color = android.graphics.Color.rgb(176, 192, 222)
     fill.style = android.graphics.Paint.Style.FILL
     val border = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     border.color = navy
     border.style = android.graphics.Paint.Style.STROKE
-    border.strokeWidth = 26f
-    canvas.drawRoundRect(70f, 40f, 330f, 120f, 16f, 16f, fill)
-    canvas.drawRoundRect(70f, 40f, 330f, 120f, 16f, 16f, border)
-    canvas.drawRoundRect(50f, 120f, 350f, 470f, 22f, 22f, fill)
-    canvas.drawRoundRect(50f, 120f, 350f, 470f, 22f, 22f, border)
-
-    val arrow = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-    arrow.color = navy
-    arrow.style = android.graphics.Paint.Style.FILL
-    canvas.drawRect(470f, 270f, 820f, 330f, arrow)
-    val head = android.graphics.Path()
-    head.moveTo(380f, 300f)
-    head.lineTo(490f, 210f)
-    head.lineTo(490f, 390f)
-    head.close()
-    canvas.drawPath(head, arrow)
-
+    border.strokeWidth = 30f
+    // Chair only, filling the plate: backrest bar on top, seat below.
+    canvas.drawRoundRect(150f, 24f, 750f, 150f, 28f, 28f, fill)
+    canvas.drawRoundRect(150f, 24f, 750f, 150f, 28f, 28f, border)
+    canvas.drawRoundRect(110f, 180f, 790f, 536f, 36f, 36f, fill)
+    canvas.drawRoundRect(110f, 180f, 790f, 536f, 36f, 36f, border)
     val mat = UnlitMaterial.create(BlendingMode.OPAQUE)
     mat.setBaseColor(Color4.fromSRGBHex("#FFFFFF"))
     mat.setBaseColorTexture(TextureResource.create(bmp))
-    // About 78 cm by 45 cm on the model, covering the landing spot and the current A3 spot.
-    val plate = ModelEntity(MeshResource.createPlane(0.100f, 0.058f, 0.002f), mat)
+    val plate = ModelEntity(MeshResource.createPlane(0.11f, 0.075f, 0.002f), mat)
     plate.setName("make-room-label")
     check(parent.addChild(plate))
     return plate
@@ -1650,14 +1661,11 @@ private fun updateChairs(
                 yaw = Math.toDegrees(kotlin.math.atan2(b.y - a.y, b.x - a.x)),
             )
         }
-        for (ang in listOf(45.0, -45.0)) {
-            box(
-                parent = layer,
-                paint = red,
-                centre = positionOf(pinch, 12.0),
-                size = modelVector(28.0 * m, 3.0 * m, 5.0 * m),
-                yaw = ang,
-            )
+        // Textured plate, same path as the door-turn label, so the X stays visible over the labels.
+        val xMark = pinchPlate(layer)
+        xMark.editPose {
+            position = positionOf(pinch, 170.0)
+            scaleVector = Vector3(1f, 1f, 1f)
         }
         pinchLayer = layer
         placeLayer(content, layer)
@@ -1699,20 +1707,25 @@ private fun updateChairs(
         val layer = Entity()
         // Keep A2 and A3 labels visible. The destination is a flat plate on the floor.
         val mark = destinationPlate(layer)
-        val mid = Pt((from.x + to.x) / 2.0, (from.y + to.y) / 2.0)
+        // Centre the chair on the landing spot and lift it in front of the chair labels.
         mark.editPose {
-            position = positionOf(mid, 4.0)
-            eulerAngles = EulerAngles(0f, 0f, modelAngle(90.0))
-            scaleVector = Vector3(1f, 1f, 1f)
+            position = positionOf(to, 150.0)
+            scaleVector = Vector3(1.15f, 1.15f, 1f)
         }
-        val call = slideCallout(layer)
+        // Same plate path as the door-turn label, which is known to draw.
+        val call = widePlate(layer, "A3 here", "\u2190 20 cm left", false)
         // Left of the table, clear of the B row.
-        val callAt = Pt(from.x - 150.0, from.y + 40.0)
+        val callAt = Pt(to.x - 190.0, to.y - 10.0)
         call.editPose {
-            position = positionOf(callAt, 55.0)
-            scaleVector = Vector3(1f, 1f, 1f)
+            position = positionOf(callAt, 80.0)
+            scaleVector = Vector3(0.8f, 0.8f, 0.8f)
         }
-        val leadFrom = Pt(to.x - 24.0, to.y)
+        // Move the A1 label up and left so it does not cover the landing chair.
+        chairs["A1"]?.label?.editPose { position = Vector3((-70.0 * METRES_PER_CM).toFloat(), (190.0 * METRES_PER_CM).toFloat(), 0.03f) }
+        // Lift A2 IN and A3 IN so they do not cover the landing chair.
+        chairs["A2"]?.label?.editPose { position = Vector3((-30.0 * METRES_PER_CM).toFloat(), (250.0 * METRES_PER_CM).toFloat(), 0.03f) }
+        chairs["A3"]?.label?.editPose { position = Vector3((70.0 * METRES_PER_CM).toFloat(), (255.0 * METRES_PER_CM).toFloat(), 0.03f) }
+        val leadFrom = Pt(to.x - 30.0, to.y)
         val leadTo = Pt(callAt.x + 70.0, callAt.y)
         val leadLen = kotlin.math.hypot(leadTo.x - leadFrom.x, leadTo.y - leadFrom.y)
         if (leadLen > 1.0) {
@@ -1720,7 +1733,7 @@ private fun updateChairs(
             box(
                 parent = layer,
                 paint = solid("#011F5B"),
-                centre = positionOf(leadMid, 8.0),
+                centre = positionOf(leadMid, 90.0),
                 size = modelVector(3.0 * METRES_PER_CM, 1.5 * METRES_PER_CM, leadLen * METRES_PER_CM),
                 yaw = Math.toDegrees(kotlin.math.atan2(leadTo.x - leadFrom.x, -(leadTo.y - leadFrom.y))),
             )
@@ -1748,6 +1761,11 @@ private fun updateChairs(
         }
         val have = if (leg.blockedByTurn) (leg.tightestTurnCm ?: leg.gapCm) else leg.gapCm
         val need = if (leg.blockedByTurn) turnNeedCm else guestWidthCm
+        val bendX = pinchPlate(layer)
+        bendX.editPose {
+            position = positionOf(p, 150.0)
+            scaleVector = Vector3(1f, 1f, 1f)
+        }
         val tag = widePlate(layer, "B3 bend blocked", "", true)
         // y grows away from the entrance, toward the back of the view. Put the label in front of the bend.
         val at = Pt(p.x + 150.0, p.y - 70.0)
