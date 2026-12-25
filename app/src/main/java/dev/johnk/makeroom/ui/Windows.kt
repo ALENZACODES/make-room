@@ -4,6 +4,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import com.pico.spatial.ui.platform.resize.VolumeBasePanelType
 import dev.johnk.makeroom.core.ModelHeights as H
 import dev.johnk.makeroom.core.ChairHitZone
@@ -155,12 +156,14 @@ private fun ModelWindow() {
             mutableStateOf(false)
         }
 
+        BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(bottom = 8.dp)) {
+        val lockedModelHeight = (maxHeight - 876.dp).coerceAtLeast(200.dp)
         Column(
-            modifier = Modifier.fillMaxSize().padding(bottom = 8.dp),
+            modifier = Modifier.fillMaxSize(),
         ) {
             Box(
                 modifier = Modifier
-                    .weight(1f)
+                    .height(lockedModelHeight)
                     .fillMaxWidth()
                     .clipToBounds(),
             ) {
@@ -292,7 +295,7 @@ private fun ModelWindow() {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(860.dp)
+                    .height(if (state.whyOpen) 1180.dp else 860.dp)
                     .padding(horizontal = 10.dp, vertical = 2.dp)
                     .background(Palette.white, RoundedCornerShape(12.dp))
                     .padding(horizontal = 14.dp, vertical = 4.dp),
@@ -329,7 +332,7 @@ private fun ModelWindow() {
                     ),
                 )
                 BasicText(
-                    text = if (tucksDone) "Route open across all 4 moments" else verdict.route,
+                    text = if (tucksDone) "Route open across all 4 moments" else if (issue?.blockedByTurn == true) "Route blocked at B3" else verdict.route,
                     style = TextStyle(
                         color = if (scene.check.ok) Palette.navy else Palette.red,
                         fontSize = 55.sp,
@@ -488,7 +491,7 @@ private fun ModelWindow() {
                 if (state.whyOpen) {
                     // One short line, so the panel stays low enough that the back chair labels stay in view.
                     val names = state.recommendedTucks().joinToString(", ")
-                    val why = "All 16 layouts with fewer changes failed. Tucking " + names + " opens the route across all four moments. The 20 cm slide then clears the door turn."
+                    val why = "All 16 layouts with fewer changes failed. Tucking " + names + " opens all four moments. Sliding A3 20 cm clears the door turn."
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -502,6 +505,7 @@ private fun ModelWindow() {
                 }
             }
         }
+    }
     }
 }
 
@@ -544,6 +548,7 @@ private class ChairNode(
     var hitEntity: Entity? = null
     var label: Entity? = null
     var labelText: String = ""
+    val legs = mutableListOf<Entity>()
 }
 
 
@@ -693,24 +698,24 @@ private fun footprintPlate(parent: Entity, widthM: Float, depthM: Float): Entity
 }
 
 private fun arrowLabel(parent: Entity, text: String): Entity {
-    val bmp = android.graphics.Bitmap.createBitmap(256, 80, android.graphics.Bitmap.Config.ARGB_8888)
+    val bmp = android.graphics.Bitmap.createBitmap(420, 80, android.graphics.Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(bmp)
     canvas.drawColor(android.graphics.Color.WHITE)
     val border = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     border.color = android.graphics.Color.rgb(1, 31, 91)
     border.style = android.graphics.Paint.Style.STROKE
     border.strokeWidth = 6f
-    canvas.drawRect(3f, 3f, 253f, 77f, border)
+    canvas.drawRect(3f, 3f, 417f, 77f, border)
     val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     paint.color = android.graphics.Color.rgb(1, 31, 91)
     paint.textSize = 52f
     paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
     paint.textAlign = android.graphics.Paint.Align.CENTER
-    canvas.drawText(text, 128f, 58f, paint)
+    canvas.drawText(text, 210f, 58f, paint)
     val mat = UnlitMaterial.create(BlendingMode.OPAQUE)
     mat.setBaseColor(Color4.fromSRGBHex("#FFFFFF"))
     mat.setBaseColorTexture(TextureResource.create(bmp))
-    val plate = ModelEntity(MeshResource.createPlane(0.16f, 0.05f, 0.004f), mat)
+    val plate = ModelEntity(MeshResource.createPlane(0.26f, 0.05f, 0.004f), mat)
     plate.setName("make-room-label")
     check(parent.addChild(plate))
     return plate
@@ -1006,6 +1011,7 @@ private fun addClosePad(
 
                 child.components.set(InteractableComponent())
                 targets[child] = id
+                if (partId.contains("-leg")) node.legs.add(child)
             }
 
             // Generate collision shapes only for chair meshes.
@@ -1532,6 +1538,7 @@ private fun updateChairs(
     private var b3Leader: Entity? = null
     private val slidePieces = mutableListOf<Entity>()
     private var slideLayer: Entity? = null
+    private var fadedLegs = false
     private var blockLayer: Entity? = null
 
     /** Before the optional slide, show where A3 would go: a copy of the A3 chair at the destination and "← 20 cm". */
@@ -1540,6 +1547,17 @@ private fun updateChairs(
         slidePieces.clear()
         dropLayer(slideLayer)
         slideLayer = null
+        if (fadedLegs) {
+            val solidLeg = solid("#7D8A9A")
+            for (id in listOf("A2", "A3")) {
+                chairs[id]?.legs?.forEach { leg ->
+                    (leg as? ModelEntity)?.components?.set(
+                        com.pico.spatial.core.ecs.ModelComponent(mesh, solidLeg)
+                    )
+                }
+            }
+            fadedLegs = false
+        }
         if (!hint) return
         val a3 = scene.chairs.firstOrNull { it.chair.id == "A3" } ?: return
         if (!a3.keptTucked || a3.shiftCm != 0.0) return
@@ -1557,24 +1575,69 @@ private fun updateChairs(
 
         // The label path draws reliably, so the arrow is a bold navy "← 20 cm" label with a white outline.
         val layer = Entity()
-        val foot = footprintPlate(layer, footW.toFloat(), footD.toFloat())
-        foot.editPose {
-            position = positionOf(to, 14.0)
-            eulerAngles = EulerAngles(modelAngle(-90.0), 0f, 0f)
-            scaleVector = Vector3(1f, 1f, 1f)
+        val ghostPaint = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
+            setBaseColor(Color4.fromSRGBHex("#011F5B"))
+            setOpacity(0.35f)
         }
+        val source = chairs["A3"]?.parent
+        if (source != null) {
+            val dest = positionOf(to, 0.0)
+            val dx = dest.x
+            val dz = dest.z
+            for (child in source.getChildren()) {
+                val pose = child.components.get(TransformComponent::class.java) ?: continue
+                if (child.getName() == "make-room-label") continue
+                val copy = ModelEntity(mesh, ghostPaint)
+                copy.editPose {
+                    position = Vector3(pose.position.x + dx, pose.position.y, pose.position.z + dz)
+                    scaleVector = pose.scaleVector
+                    eulerAngles = pose.eulerAngles
+                }
+                check(layer.addChild(copy))
+            }
+        }
+        val fade = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
+            setBaseColor(Color4.fromSRGBHex("#7D8A9A"))
+            setOpacity(0.30f)
+        }
+        for (id in listOf("A2", "A3")) {
+            chairs[id]?.legs?.forEach { leg ->
+                (leg as? ModelEntity)?.components?.set(
+                    com.pico.spatial.core.ecs.ModelComponent(mesh, fade)
+                )
+            }
+        }
+        fadedLegs = true
+        val arrowPaint = solid("#011F5B")
+        val start = positionOf(Pt(from.x - 6.0, from.y - 62.0), 70.0)
+        val end = positionOf(Pt(to.x + 6.0, to.y - 62.0), 70.0)
+        val steps = 8
+        for (i in 0..steps) {
+            val t = i.toFloat() / steps
+            box(
+                parent = layer,
+                paint = arrowPaint,
+                centre = Vector3(start.x + (end.x - start.x) * t, start.y, start.z + (end.z - start.z) * t),
+                size = Vector3(0.008f, 0.006f, 0.008f),
+                yaw = 0.0,
+            )
+        }
+        box(
+            parent = layer,
+            paint = arrowPaint,
+            centre = Vector3(end.x + 0.012f, end.y, end.z),
+            size = Vector3(0.018f, 0.006f, 0.018f),
+            yaw = 45.0,
+        )
         val here = arrowLabel(layer, "A3 here")
         here.editPose {
-            // Just in front of the footprint, toward the camera, clear of the chair legs.
-            position = positionOf(Pt(to.x - 62.0, to.y - 70.0), 74.0)
-            scaleVector = Vector3(1.05f, 0.95f, 1f)
-        }
-        val tag = arrowLabel(layer, "20 cm left")
-        val midPt = Pt((from.x + to.x) / 2.0, (from.y + to.y) / 2.0)
-        tag.editPose {
-            // In the clear gap in front of A3 and the destination, below the chair seats.
-            position = positionOf(Pt(midPt.x, midPt.y - 28.0), 74.0)
+            position = positionOf(Pt(to.x - 150.0, to.y - 40.0), 86.0)
             scaleVector = Vector3(1.0f, 0.9f, 1f)
+        }
+        val tag = arrowLabel(layer, "← 20 cm left")
+        tag.editPose {
+            position = positionOf(Pt(to.x - 150.0, to.y - 78.0), 86.0)
+            scaleVector = Vector3(1.35f, 0.95f, 1f)
         }
         slideLayer = layer
         placeLayer(content, layer)
@@ -1599,7 +1662,7 @@ private fun updateChairs(
         }
         val have = if (leg.blockedByTurn) (leg.tightestTurnCm ?: leg.gapCm) else leg.gapCm
         val need = if (leg.blockedByTurn) turnNeedCm else guestWidthCm
-        val tag = widePlate(layer, "B3 bend blocked", cm1(leg.gapCm) + " cm gap", true)
+        val tag = widePlate(layer, "B3 bend blocked", "", true)
         // y grows away from the entrance, toward the back of the view. Put the label in front of the bend.
         val at = Pt(p.x + 150.0, p.y - 70.0)
         tag.editPose {
