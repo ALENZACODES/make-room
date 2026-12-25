@@ -157,7 +157,7 @@ private fun ModelWindow() {
         }
 
         BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(bottom = 8.dp)) {
-        val lockedModelHeight = (maxHeight - 876.dp).coerceAtLeast(200.dp)
+        val lockedModelHeight = (maxHeight - (if (state.whyOpen) 1220.dp else 876.dp)).coerceAtLeast(200.dp)
         Column(
             modifier = Modifier.fillMaxSize(),
         ) {
