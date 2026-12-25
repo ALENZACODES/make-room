@@ -331,8 +331,9 @@ private fun ModelWindow() {
                         fontWeight = FontWeight.Bold,
                     ),
                 )
-                BasicText(
-                    text = if (tucksDone) "Route open across all 4 moments" else if (issue?.blockedByTurn == true) "Route blocked at B3" else verdict.route,
+                val routeLine = if (tucksDone) "Route open across all 4 moments" else if (issue?.blockedByTurn == true) "" else verdict.route
+                if (routeLine.isNotEmpty()) BasicText(
+                    text = routeLine,
                     style = TextStyle(
                         color = if (scene.check.ok) Palette.navy else Palette.red,
                         fontSize = 55.sp,
@@ -1446,7 +1447,12 @@ private fun updateChairs(
                 id == "A3" && slid != 0.0 -> 132.0
                 else -> 108.0
             }
-            node.label?.editPose { position = Vector3((dx * METRES_PER_CM).toFloat(), (lift * METRES_PER_CM).toFloat(), 0.03f) }
+            node.label?.editPose {
+                position = Vector3((dx * METRES_PER_CM).toFloat(), (lift * METRES_PER_CM).toFloat(), 0.03f)
+                val tucked = scene.chairs.firstOrNull { it.chair.id == id }?.keptTucked == true
+                val s = if (tucked) 1f else 0.85f
+                scaleVector = Vector3(s, s, 1f)
+            }
         }
         previewLayer = layer
         placeLayer(content, layer)
@@ -1511,7 +1517,7 @@ private fun updateChairs(
         // far enough left that its right edge clears the outer ring.
         val plateHalfCm = 0.17 / METRES_PER_CM
         // While Why is open the model is smaller and the left edge clips this plate, so move it inward.
-        val plateAt = Pt(door.x + outerR + plateHalfCm + 24.0, door.y - 6.0)
+        val plateAt = Pt(door.x + outerR + plateHalfCm - 18.0, door.y - 6.0)
         tag.editPose {
             position = positionOf(plateAt, 70.0)
             scaleVector = Vector3(1f, 1f, 1f)
@@ -1547,6 +1553,7 @@ private fun updateChairs(
         slidePieces.clear()
         dropLayer(slideLayer)
         slideLayer = null
+        chairs["A3"]?.label?.editPose { scaleVector = Vector3(1f, 1f, 1f) }
         if (fadedLegs) {
             val solidLeg = UnlitMaterial.create(BlendingMode.OPAQUE).apply {
                 setBaseColor(Color4.fromSRGBHex("#7D8A9A"))
@@ -1569,29 +1576,39 @@ private fun updateChairs(
         val to = Pt(from.x + side.x * 20.0, from.y + side.y * 20.0)
 
         val layer = Entity()
-        // Transparent materials do not draw on this view, so the destination chair uses
-        // the opaque colour of navy #011F5B at 35% over the white table.
-        val ghostPaint = UnlitMaterial.create(BlendingMode.OPAQUE).apply {
-            setBaseColor(Color4.fromSRGBHex("#7D8FB3"))
+        // Solid white chair at the destination, with a slightly larger navy copy
+        // behind each part so the silhouette reads as a navy border.
+        val ghostWhite = UnlitMaterial.create(BlendingMode.OPAQUE).apply {
+            setBaseColor(Color4.fromSRGBHex("#FFFFFF"))
+        }
+        val ghostNavy = UnlitMaterial.create(BlendingMode.OPAQUE).apply {
+            setBaseColor(Color4.fromSRGBHex("#011F5B"))
         }
         val source = chairs["A3"]?.parent
         if (source != null) {
             val dest = positionOf(to, 0.0)
-            val origin = source.components.get(TransformComponent::class.java)?.position
             val dx = dest.x
             val dz = dest.z
             for (child in source.getChildren()) {
                 val pose = child.components.get(TransformComponent::class.java) ?: continue
                 if (child.getName() == "make-room-label") continue
-                val copy = ModelEntity(mesh, ghostPaint)
+                val border = ModelEntity(mesh, ghostNavy)
+                border.editPose {
+                    position = Vector3(pose.position.x + dx, pose.position.y + 0.010f, pose.position.z + dz)
+                    scaleVector = Vector3(pose.scaleVector.x * 1.16f, pose.scaleVector.y * 1.10f, pose.scaleVector.z * 1.16f)
+                    eulerAngles = pose.eulerAngles
+                }
+                check(layer.addChild(border))
+                val copy = ModelEntity(mesh, ghostWhite)
                 copy.editPose {
-                    position = Vector3(pose.position.x + dx, pose.position.y + 0.012f, pose.position.z + dz)
+                    position = Vector3(pose.position.x + dx, pose.position.y + 0.016f, pose.position.z + dz)
                     scaleVector = pose.scaleVector
                     eulerAngles = pose.eulerAngles
                 }
                 check(layer.addChild(copy))
             }
         }
+        chairs["A3"]?.label?.editPose { scaleVector = Vector3(0.001f, 0.001f, 0.001f) }
         // Light grey, the look of the leg colour at about 30% over the table.
         val fade = UnlitMaterial.create(BlendingMode.OPAQUE).apply {
             setBaseColor(Color4.fromSRGBHex("#D8DCE1"))
@@ -1605,35 +1622,54 @@ private fun updateChairs(
         }
         fadedLegs = true
         val arrowPaint = solid("#011F5B")
-        val start = positionOf(Pt(from.x, from.y - 48.0), 104.0)
-        val end = positionOf(Pt(to.x, to.y - 48.0), 104.0)
-        val steps = 10
-        for (i in 0..steps) {
-            val t = i.toFloat() / steps
-            box(
-                parent = layer,
-                paint = arrowPaint,
-                centre = Vector3(start.x + (end.x - start.x) * t, start.y, start.z + (end.z - start.z) * t),
-                size = Vector3(0.022f, 0.010f, 0.022f),
-                yaw = 0.0,
-            )
-        }
+        // Straight shaft in front of the chairs, from A3 toward the destination.
+        val start = positionOf(Pt(from.x + 6.0, from.y - 78.0), 96.0)
+        val end = positionOf(Pt(to.x - 4.0, to.y - 78.0), 96.0)
+        val shaftLen = kotlin.math.hypot((end.x - start.x).toDouble(), (end.z - start.z).toDouble()).toFloat()
+        val yaw = Math.toDegrees(kotlin.math.atan2((end.x - start.x).toDouble(), (end.z - start.z).toDouble()))
         box(
             parent = layer,
             paint = arrowPaint,
-            centre = Vector3(end.x - 0.012f, end.y, end.z),
-            size = Vector3(0.028f, 0.008f, 0.028f),
-            yaw = 45.0,
+            centre = Vector3((start.x + end.x) / 2f, start.y, (start.z + end.z) / 2f),
+            size = Vector3(0.012f, 0.008f, (shaftLen * 0.72f).coerceAtLeast(0.03f)),
+            yaw = yaw,
         )
+        // Big head: two short bars meeting at the destination end.
+        val head = 0.034f
+        for (sideYaw in listOf(yaw + 32.0, yaw - 32.0)) {
+            val rad = Math.toRadians(sideYaw)
+            val hx = end.x - (kotlin.math.sin(rad) * head * 0.45).toFloat()
+            val hz = end.z - (kotlin.math.cos(rad) * head * 0.45).toFloat()
+            box(
+                parent = layer,
+                paint = arrowPaint,
+                centre = Vector3(hx, end.y, hz),
+                size = Vector3(0.010f, 0.008f, head),
+                yaw = sideYaw,
+            )
+        }
+        val hereAt = Pt(to.x - 8.0, to.y + 108.0)
         val here = arrowLabel(layer, "A3 here")
         here.editPose {
-            position = positionOf(Pt(to.x + 8.0, to.y + 92.0), 128.0)
-            scaleVector = Vector3(0.72f, 0.72f, 1f)
+            position = positionOf(hereAt, 132.0)
+            scaleVector = Vector3(0.78f, 0.78f, 1f)
+        }
+        val leadFrom = positionOf(Pt(hereAt.x, hereAt.y - 16.0), 120.0)
+        val leadTo = positionOf(Pt(to.x, to.y + 18.0), 90.0)
+        val leadLen = kotlin.math.hypot((leadTo.x - leadFrom.x).toDouble(), (leadTo.z - leadFrom.z).toDouble())
+        if (leadLen > 0.004) {
+            val leader = box(
+                parent = layer,
+                paint = arrowPaint,
+                centre = Vector3((leadFrom.x + leadTo.x) / 2f, (leadFrom.y + leadTo.y) / 2f, (leadFrom.z + leadTo.z) / 2f),
+                size = Vector3(0.004f, 0.004f, leadLen.toFloat()),
+                yaw = Math.toDegrees(kotlin.math.atan2((leadTo.x - leadFrom.x).toDouble(), (leadTo.z - leadFrom.z).toDouble())),
+            )
         }
         val tag = arrowLabel(layer, "← 20 cm left")
         tag.editPose {
-            position = positionOf(Pt(from.x + 10.0, from.y - 95.0), 90.0)
-            scaleVector = Vector3(1.05f, 0.85f, 1f)
+            position = positionOf(Pt(from.x - 78.0, from.y + 78.0), 118.0)
+            scaleVector = Vector3(0.92f, 0.78f, 1f)
         }
         slideLayer = layer
         placeLayer(content, layer)
