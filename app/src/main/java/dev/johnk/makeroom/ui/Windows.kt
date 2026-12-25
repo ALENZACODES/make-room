@@ -1592,13 +1592,6 @@ private fun updateChairs(
             for (child in source.getChildren()) {
                 val pose = child.components.get(TransformComponent::class.java) ?: continue
                 if (child.getName() == "make-room-label") continue
-                val border = ModelEntity(mesh, ghostNavy)
-                border.editPose {
-                    position = Vector3(pose.position.x + dx, pose.position.y + 0.010f, pose.position.z + dz)
-                    scaleVector = Vector3(pose.scaleVector.x * 1.16f, pose.scaleVector.y * 1.10f, pose.scaleVector.z * 1.16f)
-                    eulerAngles = pose.eulerAngles
-                }
-                check(layer.addChild(border))
                 val copy = ModelEntity(mesh, ghostWhite)
                 copy.editPose {
                     position = Vector3(pose.position.x + dx, pose.position.y + 0.016f, pose.position.z + dz)
@@ -1609,6 +1602,19 @@ private fun updateChairs(
             }
         }
         chairs["A3"]?.label?.editPose { scaleVector = Vector3(0.001f, 0.001f, 0.001f) }
+        // Flat full-size outline in front of the destination, so the white chair
+        // and navy border stay visible even when the chair copies sit behind A3.
+        val mark = positionOf(Pt(to.x, to.y - 62.0), 108.0)
+        val chairW = 0.058f
+        val chairD = 0.050f
+        box(layer, ghostNavy, mark, Vector3(chairW, 0.004f, chairD), 0.0)
+        box(
+            layer,
+            ghostWhite,
+            Vector3(mark.x, mark.y + 0.003f, mark.z),
+            Vector3(chairW - 0.010f, 0.004f, chairD - 0.010f),
+            0.0,
+        )
         // Light grey, the look of the leg colour at about 30% over the table.
         val fade = UnlitMaterial.create(BlendingMode.OPAQUE).apply {
             setBaseColor(Color4.fromSRGBHex("#D8DCE1"))
@@ -1668,7 +1674,7 @@ private fun updateChairs(
         }
         val tag = arrowLabel(layer, "← 20 cm left")
         tag.editPose {
-            position = positionOf(Pt(from.x - 78.0, from.y + 78.0), 118.0)
+            position = positionOf(Pt(from.x - 118.0, from.y - 8.0), 118.0)
             scaleVector = Vector3(0.92f, 0.78f, 1f)
         }
         slideLayer = layer
