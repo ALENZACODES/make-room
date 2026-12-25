@@ -82,7 +82,7 @@ const val MOVE_SHEET_WINDOW = "MoveSheetWindow"
 
 private const val MODEL_WINDOW = "ModelWindow"
 
-private const val MODEL_SCALE = 0.1615
+private const val MODEL_SCALE = 0.1400
 private const val METRES_PER_CM = MODEL_SCALE / 100.0
 
 // Pitch of the tabletop view, in degrees from flat.
@@ -206,6 +206,9 @@ private fun ModelWindow() {
                                 doorTurnCm = minOf(scene.check.toSeat.doorTurnCm, scene.check.backToDoor.doorTurnCm),
                                 turnNeedCm = state.guest.turningDiameterCm,
                                 door = room.entrance,
+                                slideHint = state.previewPlan && state.a3SlideCm == 0.0 &&
+                                    state.recommendedTucks().isNotEmpty() &&
+                                    state.recommendedTucks().all { id -> scene.chairs.any { it.chair.id == id && it.keptTucked } },
                             )
                         } catch (e: Exception) {
                             android.util.Log.i(
@@ -293,7 +296,7 @@ private fun ModelWindow() {
             ) {
                 BasicText(
                     text = "Make Room  ·  " + state.moment.label.uppercase() + "  ·  SEAT " + state.seatId,
-                    style = TextStyle(color = Palette.navy, fontSize = 47.sp, fontWeight = FontWeight.Bold),
+                    style = TextStyle(color = Palette.navy, fontSize = 61.sp, fontWeight = FontWeight.Bold),
                 )
                 val widthShort = issue?.pinch != null && issue.blockedByTurn.not() && issue.gapCm + 0.05 < guestWidthCm
                 val doorFree = minOf(scene.check.toSeat.doorTurnCm, scene.check.backToDoor.doorTurnCm)
@@ -316,7 +319,7 @@ private fun ModelWindow() {
                     text = verdict.overall,
                     style = TextStyle(
                         color = if (!scene.check.ok || verdict.turningShort) Palette.red else Palette.navy,
-                        fontSize = 48.sp,
+                        fontSize = 62.sp,
                         fontWeight = FontWeight.Bold,
                     ),
                 )
@@ -324,14 +327,14 @@ private fun ModelWindow() {
                     text = verdict.route,
                     style = TextStyle(
                         color = if (scene.check.ok) Palette.navy else Palette.red,
-                        fontSize = 42.sp,
+                        fontSize = 55.sp,
                         fontWeight = FontWeight.Bold,
                     ),
                 )
                 if (widthShort && !scene.check.ok) {
                     BasicText(
                         text = cm1(issue.gapCm) + " cm available · " + cm1(guestWidthCm) + " cm required",
-                        style = TextStyle(color = Palette.red, fontSize = 42.sp, fontWeight = FontWeight.Bold),
+                        style = TextStyle(color = Palette.red, fontSize = 55.sp, fontWeight = FontWeight.Bold),
                     )
                 }
                 val tuckedIds = scene.chairs.filter { it.keptTucked }.map { it.chair.id }.toSet()
@@ -357,21 +360,21 @@ private fun ModelWindow() {
                         } else {
                             moves.toString() + " chair moves needed. No smaller set opens all four."
                         },
-                        style = TextStyle(color = Palette.navy, fontSize = 47.sp, fontWeight = FontWeight.Bold),
+                        style = TextStyle(color = Palette.navy, fontSize = 61.sp, fontWeight = FontWeight.Bold),
                     )
                 }
                 if (doorFree > 1.0) BasicText(
                     text = verdict.turning,
                     style = TextStyle(
                         color = if (verdict.turningShort) Palette.red else Palette.navy,
-                        fontSize = 40.sp,
+                        fontSize = 52.sp,
                         fontWeight = FontWeight.Bold,
                     ),
                 )
                 if (verdict.turningShort && !state.whyOpen && verdict.moves != null) {
                     BasicText(
                         text = "The three tucks do not clear the door turn. Slide A3 20 cm to clear it.",
-                        style = TextStyle(color = Palette.navy, fontSize = 36.sp),
+                        style = TextStyle(color = Palette.navy, fontSize = 47.sp),
                     )
                 }
                 if (state.previewPlan && best != null && !partial) {
@@ -379,7 +382,7 @@ private fun ModelWindow() {
                     if (steps.isNotEmpty()) {
                         BasicText(
                             text = steps.mapIndexed { i, change -> (i + 1).toString() + " Tuck " + change.chairId }.joinToString("   "),
-                            style = TextStyle(color = Palette.navy, fontSize = 44.sp, fontWeight = FontWeight.Bold),
+                            style = TextStyle(color = Palette.navy, fontSize = 57.sp, fontWeight = FontWeight.Bold),
                         )
                     }
                 }
@@ -388,63 +391,63 @@ private fun ModelWindow() {
                     val planReady = !state.solving && best != null
                     if (!applied && planReady) BasicText(
                         text = if (state.previewPlan) "Hide preview" else "Preview moves",
-                        modifier = Modifier.background(Palette.navy, RoundedCornerShape(10.dp)).clickable {
+                        modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(50.dp)).background(Palette.white, RoundedCornerShape(50.dp)).clickable {
                             state.setPreview(!state.previewPlan)
                         }.padding(horizontal = 14.dp, vertical = 10.dp),
-                        style = TextStyle(color = Palette.white, fontSize = 44.sp, fontWeight = FontWeight.Bold),
+                        style = TextStyle(color = Palette.navy, fontSize = 57.sp, fontWeight = FontWeight.Bold),
                     )
                     if (!applied && planReady) BasicText(
                         text = if (remaining.size == 1) "Tuck " + remaining[0] else if (remaining.size == moves) "Apply all " + moves else "Apply remaining " + remaining.size,
-                        modifier = Modifier.background(Palette.navy, RoundedCornerShape(10.dp)).clickable {
+                        modifier = Modifier.background(Palette.navy, RoundedCornerShape(50.dp)).clickable {
                             state.applyRecommended()
                         }.padding(horizontal = 14.dp, vertical = 10.dp),
-                        style = TextStyle(color = Palette.white, fontSize = 44.sp, fontWeight = FontWeight.Bold),
+                        style = TextStyle(color = Palette.white, fontSize = 57.sp, fontWeight = FontWeight.Bold),
                     )
                     if (applied) {
                         BasicText(
                             text = if (state.previewPlan) "Hide moves" else "Review moves",
-                            modifier = Modifier.background(Palette.navy, RoundedCornerShape(10.dp)).clickable {
+                            modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(50.dp)).background(Palette.white, RoundedCornerShape(50.dp)).clickable {
                                 state.setPreview(!state.previewPlan)
                             }.padding(horizontal = 14.dp, vertical = 10.dp),
-                            style = TextStyle(color = Palette.white, fontSize = 44.sp, fontWeight = FontWeight.Bold),
+                            style = TextStyle(color = Palette.navy, fontSize = 57.sp, fontWeight = FontWeight.Bold),
                         )
                     }
                     if (applied && remaining.isEmpty() && (verdict.turningShort || state.a3SlideCm != 0.0)) {
                         BasicText(
                             text = if (state.a3SlideCm != 0.0) "Slide A3 back" else "Slide A3 20 cm",
-                            modifier = Modifier.background(Palette.navy, RoundedCornerShape(10.dp)).clickable {
+                            modifier = Modifier.background(Palette.navy, RoundedCornerShape(50.dp)).clickable {
                                 state.toggleA3Slide()
                             }.padding(horizontal = 14.dp, vertical = 10.dp),
-                            style = TextStyle(color = Palette.white, fontSize = 44.sp, fontWeight = FontWeight.Bold),
-                        )
-                    }
-                    if (state.canUndo) {
-                        BasicText(
-                            text = "Undo",
-                            modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(10.dp)).background(Palette.white, RoundedCornerShape(10.dp)).clickable {
-                                state.undoTuck()
-                            }.padding(horizontal = 14.dp, vertical = 10.dp),
-                            style = TextStyle(color = Palette.navy, fontSize = 44.sp, fontWeight = FontWeight.Bold),
+                            style = TextStyle(color = Palette.white, fontSize = 57.sp, fontWeight = FontWeight.Bold),
                         )
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (state.canUndo) {
+                    BasicText(
+                        text = "Undo",
+                        modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(50.dp)).background(Palette.white, RoundedCornerShape(50.dp)).clickable {
+                            state.undoTuck()
+                        }.padding(horizontal = 18.dp, vertical = 10.dp),
+                        style = TextStyle(color = Palette.navy, fontSize = 57.sp, fontWeight = FontWeight.Bold),
+                    )
+                }
                 BasicText(
                     text = if (state.whyOpen) "Hide why" else "Why three chairs?",
-                    modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(10.dp)).background(Palette.white, RoundedCornerShape(10.dp)).clickable { state.showWhy(!state.whyOpen) }.padding(horizontal = 14.dp, vertical = 10.dp),
-                    style = TextStyle(color = Palette.navy, fontSize = 44.sp, fontWeight = FontWeight.Bold),
+                    modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(50.dp)).background(Palette.white, RoundedCornerShape(50.dp)).clickable { state.showWhy(!state.whyOpen) }.padding(horizontal = 14.dp, vertical = 10.dp),
+                    style = TextStyle(color = Palette.navy, fontSize = 57.sp, fontWeight = FontWeight.Bold),
                 )
                 BasicText(
                     text = "Back to Room",
-                    modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(10.dp)).background(Palette.white, RoundedCornerShape(10.dp)).clickable { close() }.padding(horizontal = 14.dp, vertical = 10.dp),
-                    style = TextStyle(color = Palette.navy, fontSize = 44.sp, fontWeight = FontWeight.Bold),
+                    modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(50.dp)).background(Palette.white, RoundedCornerShape(50.dp)).clickable { close() }.padding(horizontal = 14.dp, vertical = 10.dp),
+                    style = TextStyle(color = Palette.navy, fontSize = 57.sp, fontWeight = FontWeight.Bold),
                 )
                 }
                 if (state.whyOpen) {
                     // One short line, so the panel stays low enough that the back chair labels stay in view.
                     val names = state.recommendedTucks().joinToString(", ")
                     val why = "All 16 layouts using fewer than three chair changes failed. " + names + " open the travel path across all four moments."
-                    BasicText(text = why, style = TextStyle(color = Palette.navy, fontSize = 28.sp, fontWeight = FontWeight.Bold))
+                    BasicText(text = why, style = TextStyle(color = Palette.navy, fontSize = 36.sp, fontWeight = FontWeight.Bold))
                 }
                 val rows = listOf(
                     scene.chairs.filter { it.chair.id.startsWith("B") } +
@@ -462,13 +465,13 @@ private fun ModelWindow() {
                                 text = if (active) id + " IN" else id,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .border(2.dp, Palette.navy, RoundedCornerShape(10.dp))
-                                    .background(if (active) Palette.navy else Palette.white, RoundedCornerShape(10.dp))
+                                    .border(2.dp, Palette.navy, RoundedCornerShape(50.dp))
+                                    .background(if (active) Palette.navy else Palette.white, RoundedCornerShape(50.dp))
                                     .clickable { toggle(id) }
                                     .padding(horizontal = 8.dp, vertical = 10.dp),
                                 style = TextStyle(
                                     color = if (active) Palette.white else Palette.navy,
-                                    fontSize = 28.sp,
+                                    fontSize = 36.sp,
                                     fontWeight = FontWeight.Bold,
                                 ),
                             )
@@ -609,25 +612,29 @@ fun isClosePad(hit: Entity?): Boolean {
 
 
 
-private fun widePlate(parent: Entity, text: String): Entity {
-    val bmp = android.graphics.Bitmap.createBitmap(768, 96, android.graphics.Bitmap.Config.ARGB_8888)
+private fun widePlate(parent: Entity, head: String, text: String, short: Boolean): Entity {
+    val bmp = android.graphics.Bitmap.createBitmap(768, 150, android.graphics.Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(bmp)
     canvas.drawColor(android.graphics.Color.WHITE)
+    val ink = if (short) android.graphics.Color.rgb(153, 0, 0) else android.graphics.Color.rgb(1, 31, 91)
     val border = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-    border.color = android.graphics.Color.rgb(1, 31, 91)
+    border.color = ink
     border.style = android.graphics.Paint.Style.STROKE
     border.strokeWidth = 8f
-    canvas.drawRect(4f, 4f, 764f, 92f, border)
+    canvas.drawRect(4f, 4f, 764f, 146f, border)
     val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-    paint.color = android.graphics.Color.rgb(153, 0, 0)
-    paint.textSize = 48f
+    paint.color = ink
+    paint.textSize = 54f
     paint.isFakeBoldText = true
     paint.textAlign = android.graphics.Paint.Align.CENTER
-    canvas.drawText(text, 384f, 64f, paint)
+    canvas.drawText(head, 384f, 64f, paint)
+    paint.textSize = 44f
+    paint.isFakeBoldText = false
+    canvas.drawText(text, 384f, 124f, paint)
     val mat = UnlitMaterial.create(BlendingMode.OPAQUE)
     mat.setBaseColor(Color4.fromSRGBHex("#FFFFFF"))
     mat.setBaseColorTexture(TextureResource.create(bmp))
-    val plate = ModelEntity(MeshResource.createPlane(0.34f, 0.048f, 0.004f), mat)
+    val plate = ModelEntity(MeshResource.createPlane(0.34f, 0.066f, 0.004f), mat)
     plate.setName("make-room-turn-label")
     check(parent.addChild(plate))
     return plate
@@ -1277,7 +1284,7 @@ private fun updateChairs(
                 // sideways off the arrow instead of back toward the wall.
                 // Badge 3 belongs to the far-side chair. Step it past the B3 name,
                 // to the right, so the number sits outside the label.
-                if (far) Pt(from.x + 78.0, from.y - 62.0) else Pt(from.x - ux * 62.0, from.y - uy * 62.0)
+                if (far) Pt(from.x + 78.0, from.y - 62.0) else Pt(from.x - ux * 92.0, from.y - uy * 92.0)
             } else {
                 Pt(from.x, from.y - 62.0)
             }
@@ -1365,12 +1372,13 @@ private fun updateChairs(
             }
         }
         val short = needCm - freeCm
-        val text = if (short > 0.05) {
-            cm1(freeCm) + " / " + cm1(needCm) + " cm, " + cm1(short) + " short"
+        val head = if (short > 0.05) {
+            "Door turn · " + cm1(short) + " cm short"
         } else {
-            cm1(freeCm) + " / " + cm1(needCm) + " cm"
+            "Door turn · " + cm1(-short) + " cm spare"
         }
-        val tag = widePlate(layer, text)
+        val text = cm1(freeCm) + " / " + cm1(needCm) + " cm"
+        val tag = widePlate(layer, head, text, short > 0.05)
         // Put the measurement plate in front of the circle, clear of both rings,
         // and join it to the outer ring with a thin leader line.
         val outerR = if (needCm > freeCm + 0.05) needCm / 2.0 else radius
@@ -1401,6 +1409,103 @@ private fun updateChairs(
     }
 
 
+    private var slideLayer: Entity? = null
+    private var blockLayer: Entity? = null
+
+    /** Before the optional slide, show where A3 would go: a see-through chair, an arrow and "20 cm". */
+    private fun updateSlideHint(content: SpatialViewContent, scene: SceneSnapshot, hint: Boolean) {
+        dropLayer(slideLayer)
+        slideLayer = null
+        if (!hint) return
+        val a3 = scene.chairs.firstOrNull { it.chair.id == "A3" } ?: return
+        if (!a3.keptTucked || a3.shiftCm != 0.0) return
+        val layer = Entity()
+        val m = METRES_PER_CM
+        val r = Math.toRadians(a3.chair.facingDeg)
+        val side = Pt(kotlin.math.cos(r), kotlin.math.sin(r))
+        val from = a3.centre
+        val to = Pt(from.x + side.x * 20.0, from.y + side.y * 20.0)
+        val ghost = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
+            setBaseColor(Color4.fromSRGBHex("#011F5B"))
+            setOpacity(0.28f)
+        }
+        val up = 96.0
+        box(parent = layer, paint = ghost, centre = positionOf(to, up), size = modelVector(46.0 * m, 8.0 * m, 44.0 * m), yaw = 0.0)
+        val edgePaint = solid("#011F5B")
+        for ((ox, oz, sx, sz) in listOf(
+            listOf(0.0, 22.0, 46.0, 3.0),
+            listOf(0.0, -22.0, 46.0, 3.0),
+            listOf(23.0, 0.0, 3.0, 44.0),
+            listOf(-23.0, 0.0, 3.0, 44.0),
+        )) {
+            val c = positionOf(to, up + 5.0)
+            box(parent = layer, paint = edgePaint, centre = Vector3(c.x + (ox * m).toFloat(), c.y, c.z + (oz * m).toFloat()), size = modelVector(sx * m, 3.0 * m, sz * m), yaw = 0.0)
+        }
+        // Arrow from the chair to the destination, drawn in front of the chair so it is not hidden.
+        val start = Pt(from.x, from.y - 40.0)
+        val end = Pt(to.x, to.y - 40.0)
+        val dx = end.x - start.x
+        val dy = end.y - start.y
+        val len = kotlin.math.hypot(dx, dy)
+        if (len > 1.0) {
+            val mid = Pt((start.x + end.x) / 2.0, (start.y + end.y) / 2.0)
+            box(parent = layer, paint = edgePaint, centre = positionOf(mid, up), size = modelVector(8.0 * m, 4.0 * m, len * m), yaw = Math.toDegrees(kotlin.math.atan2(dx, -dy)))
+            val ux = dx / len
+            val uy = dy / len
+            for (sgn in listOf(-1.0, 1.0)) {
+                val ang = Math.toRadians(sgn * 40.0)
+                val hx = -ux * kotlin.math.cos(ang) - uy * kotlin.math.sin(ang)
+                val hy = ux * kotlin.math.sin(ang) - uy * kotlin.math.cos(ang)
+                val tip = Pt(end.x + hx * 7.0, end.y + hy * 7.0)
+                box(parent = layer, paint = edgePaint, centre = positionOf(tip, up), size = modelVector(7.0 * m, 4.0 * m, 16.0 * m), yaw = Math.toDegrees(kotlin.math.atan2(hx, -hy)))
+            }
+        }
+        val tag = labelPlate(layer, "20 cm", true)
+        tag.editPose {
+            position = positionOf(Pt((start.x + end.x) / 2.0, (start.y + end.y) / 2.0 - 34.0), 110.0)
+            scaleVector = Vector3(1.1f, 0.8f, 1f)
+        }
+        slideLayer = layer
+        placeLayer(content, layer)
+    }
+
+    /** When the route fails at a turn, ring that bend in red and name it, apart from the door-turn circle. */
+    private fun updateBlockedBend(content: SpatialViewContent, scene: SceneSnapshot) {
+        dropLayer(blockLayer)
+        blockLayer = null
+        val leg = listOf(scene.check.toSeat, scene.check.backToDoor).firstOrNull { !it.found && it.blockedByTurn && it.pinch != null } ?: return
+        val p = leg.pinch ?: return
+        val layer = Entity()
+        val paint = solid("#990000")
+        val m = METRES_PER_CM
+        val radius = 22.0
+        for (i in 0 until 20) {
+            val a = 2.0 * Math.PI * i / 20
+            val q = Pt(p.x + radius * kotlin.math.cos(a), p.y + radius * kotlin.math.sin(a))
+            box(parent = layer, paint = paint, centre = positionOf(q, 40.0), size = modelVector(7.0 * m, 4.0 * m, 7.0 * m), yaw = 0.0)
+        }
+        val tag = widePlate(layer, "Blocked bend", "turn too tight", true)
+        val at = Pt(p.x + 150.0, p.y - 10.0)
+        tag.editPose {
+            position = positionOf(at, 80.0)
+            scaleVector = Vector3(0.62f, 0.62f, 0.62f)
+        }
+        val leadFrom = Pt(p.x + radius, p.y)
+        val leadTo = Pt(at.x - 0.105 / METRES_PER_CM, at.y)
+        val ll = kotlin.math.hypot(leadTo.x - leadFrom.x, leadTo.y - leadFrom.y)
+        if (ll > 1.0) {
+            box(
+                parent = layer,
+                paint = paint,
+                centre = positionOf(Pt((leadFrom.x + leadTo.x) / 2.0, (leadFrom.y + leadTo.y) / 2.0), 60.0),
+                size = modelVector(4.0 * m, 2.0 * m, ll * m),
+                yaw = Math.toDegrees(kotlin.math.atan2(leadTo.x - leadFrom.x, -(leadTo.y - leadFrom.y))),
+            )
+        }
+        blockLayer = layer
+        placeLayer(content, layer)
+    }
+
     private var previewLayer: Entity? = null
     private var lastPreview = false
     private var turnLayer: Entity? = null
@@ -1414,6 +1519,7 @@ fun show(
     doorTurnCm: Double = 0.0,
     turnNeedCm: Double = 0.0,
     door: Pt? = null,
+    slideHint: Boolean = false,
 ) {
     if (owner !== content) {
         clear()
@@ -1476,19 +1582,22 @@ fun show(
         val slid = scene.chairs.firstOrNull { it.chair.id == "A3" }?.shiftCm ?: 0.0
         for ((id, node) in chairs) {
             val dx = when (id) {
-                "A3" -> if (slid != 0.0) 40.0 else 16.0
+                // After the slide, keep A3 IN over the chair itself, left of the route.
+                "A3" -> if (slid != 0.0) -14.0 else 16.0
                 else -> 0.0
             }
             val lift = when {
                 id == "A2" -> 124.0
                 id == "A3" && slid != 0.0 -> 136.0
-                id.startsWith("B") -> 112.0
+                id.startsWith("B") -> 70.0
                 else -> 108.0
             }
             node.label?.editPose { position = Vector3((dx * METRES_PER_CM).toFloat(), (lift * METRES_PER_CM).toFloat(), 0.03f) }
         }
     }
     updateTurnRing(content, door, doorTurnCm, turnNeedCm)
+    updateSlideHint(content, scene, slideHint)
+    updateBlockedBend(content, scene)
     lastPreview = preview
 
     // Only newly constructed pieces remain under staging.
@@ -1513,7 +1622,7 @@ fun show(
         val base = saved.first
         val baseRot = saved.second
         val lift = if (piece.getName() == "make-room-close" || piece.getParent()?.getName() == "make-room-close") 0f else 0.02f
-        pose.position = Vector3(base.x, base.y * c - base.z * sn + lift, base.y * sn + base.z * c)
+        pose.position = Vector3(base.x, base.y * c - base.z * sn + lift - 0.022f, base.y * sn + base.z * c)
         pose.eulerAngles = EulerAngles(baseRot.pitch + modelAngle(VIEW_PITCH), baseRot.yaw, baseRot.roll)
         piece.components.set(pose)
     }
@@ -1550,7 +1659,7 @@ fun show(
         val lift = if (piece.getName() == "make-room-close") 0f else 0.02f
         pose.position = Vector3(
             base.x,
-            base.y * c - base.z * sn + lift,
+            base.y * c - base.z * sn + lift - 0.022f,
             base.y * sn + base.z * c,
         )
         pose.eulerAngles = EulerAngles(
