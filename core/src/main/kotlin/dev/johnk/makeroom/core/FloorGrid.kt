@@ -317,6 +317,7 @@ class FloorGrid(private val room: Room, private val guest: GuestProfile, val cel
         return RouteResult(
             false, simplify(cells, freeOnly = false).map { centre(it % cols, it / cols) }, dist[goal], clearance[p], 0,
             pinch = centre(p % cols, p / cols), gapCm = 2 * clearance[p],
+            gridPath = cells.map { centre(it % cols, it / cols) },
         )
     }
 

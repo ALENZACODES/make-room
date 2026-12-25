@@ -68,3 +68,55 @@ fun rawClearance(room: Room, scene: SceneSnapshot, p: Pt): Double {
     for (poly in polys) d = minOf(d, distanceToPolygon(p, poly))
     return d
 }
+
+/**
+ * The polyline to draw for [route]. The straightened route can cut a corner across cells the guest
+ * cannot use even where the grid path went around them. Each straightened stretch that crosses a
+ * blocked cell, while the grid path between the same two points does not, is replaced by that part
+ * of the grid path. Stretches where the grid path itself goes through blocked floor stay straight,
+ * so red marks remain only where the guest is really blocked.
+ */
+fun drawnPath(route: RouteResult, blockedCells: Collection<Pair<Int, Int>>, cellCm: Double = 5.0): List<Pt> {
+    val path = route.path
+    val grid = route.gridPath
+    if (path.size < 2 || grid.size < 2) return path
+    val blocked = blockedCells.toHashSet()
+    fun crosses(pts: List<Pt>): Boolean {
+        for (i in 0 until pts.size - 1) {
+            val a = pts[i]
+            val b = pts[i + 1]
+            val n = maxOf(1, kotlin.math.ceil(a.dist(b) / (cellCm / 4)).toInt())
+            for (s in 0..n) {
+                val t = s.toDouble() / n
+                val x = a.x + (b.x - a.x) * t
+                val y = a.y + (b.y - a.y) * t
+                if ((kotlin.math.floor(x / cellCm).toInt() to kotlin.math.floor(y / cellCm).toInt()) in blocked) return true
+            }
+        }
+        return false
+    }
+    fun nearest(p: Pt, from: Int): Int {
+        var best = -1
+        var bestD = Double.POSITIVE_INFINITY
+        for (k in from until grid.size) {
+            val d = grid[k].dist(p)
+            if (d < bestD - 1e-9) { bestD = d; best = k }
+        }
+        return best
+    }
+    val out = mutableListOf(path.first())
+    var gi = nearest(path.first(), 0)
+    if (gi < 0) return path
+    for (i in 1 until path.size) {
+        val gj = nearest(path[i], gi)
+        if (gj < gi) { out.add(path[i]); continue }
+        val span = grid.subList(gi, gj + 1)
+        if (crosses(listOf(path[i - 1], path[i])) && !crosses(span)) {
+            for (k in gi + 1..gj) out.add(grid[k])
+        } else {
+            out.add(path[i])
+        }
+        gi = gj
+    }
+    return out
+}

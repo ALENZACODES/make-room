@@ -54,6 +54,7 @@ import dev.johnk.makeroom.core.Room
 import dev.johnk.makeroom.core.SceneSnapshot
 import dev.johnk.makeroom.core.chairFootprint
 import dev.johnk.makeroom.core.pinchSpan
+import dev.johnk.makeroom.core.drawnPath
 import dev.johnk.makeroom.core.rawSolid
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -161,7 +162,7 @@ fun BoxModelView(
     }
 
     var zoom by remember(room.id) {
-        mutableStateOf(1.45)
+        mutableStateOf(1.75)
     }
 
     val transition = updateTransition(
@@ -323,7 +324,7 @@ fun BoxModelView(
                 ) {
                     yaw = normaliseYaw(yawDeg)
                     pitch = pitchDeg.coerceIn(18.0, 80.0)
-                    zoom = 1.45
+                    zoom = 1.75
                 }
 
                 CameraButton(
@@ -1311,10 +1312,13 @@ private class RoomGeometry(
 
         val primary = issue ?: outbound
 
-        val route = fromThreshold(cleanPoints(primary.path))
+        val route = fromThreshold(cleanPoints(drawnPath(primary, scene.blockedCells, scene.cellCm)))
 
         val casing = layer(WHITE)
-        val open = layer(NAVY)
+        // On Return the outbound route is faded, so the dashed way back stands out.
+        val open = layer(
+            if (scene.check.ok && scene.moment == dev.johnk.makeroom.core.Moment.RETURN) 0x66011F5B else NAVY
+        )
         val closed = layer(RED)
 
         fun isBlocked(p: Vec): Boolean {
@@ -1422,7 +1426,7 @@ private class RoomGeometry(
         }
 
         if (scene.check.ok && scene.moment == dev.johnk.makeroom.core.Moment.RETURN) {
-            val back = endAtThreshold(cleanPoints(returning.path))
+            val back = endAtThreshold(cleanPoints(drawnPath(returning, scene.blockedCells, scene.cellCm)))
 
             if (back.size >= 2) {
                 val offset = offsetPolyline(
@@ -1440,6 +1444,26 @@ private class RoomGeometry(
                 ) { a, b ->
                     whiteDash.stripe(a, b, 3.5)
                     navyDash.stripe(a, b, 2.0)
+                }
+
+                // Direction arrows along the way back, pointing toward the door.
+                val arrow = layer(NAVY)
+                var since = 45.0
+                for (i in 0 until offset.lastIndex) {
+                    val a = offset[i]
+                    val b = offset[i + 1]
+                    val len = (b - a).length()
+                    if (len < EPSILON) continue
+                    val dir = (b - a) * (1.0 / len)
+                    val side = dir.left()
+                    var d = since
+                    while (d < len) {
+                        val tip = a + dir * d
+                        val base = tip - dir * 16.0
+                        arrow.add(listOf(tip, base + side * 8.0, base - side * 8.0))
+                        d += 90.0
+                    }
+                    since = d - len
                 }
             }
         }
@@ -2438,7 +2462,15 @@ private class RenderedRoom(
         val h = paint.fontSpacing + 7f * density
         val cx = anchor.x.coerceIn(w / 2f + 2f, width - w / 2f - 2f)
         val cy = anchor.y.coerceIn(h / 2f + 2f, height - h / 2f - 2f)
-        val bounds = RectF(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f)
+        var bounds = RectF(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f)
+        // The measurement callout can land under the doorway on the flat map. Move "Door" beside it.
+        pinchLabel?.bounds?.let { call ->
+            if (RectF.intersects(bounds, call)) {
+                val shift = call.right + 8f * density + w / 2f - cx
+                val nx = (cx + shift).coerceAtMost(width - w / 2f - 2f)
+                bounds = RectF(nx - w / 2f, cy - h / 2f, nx + w / 2f, cy + h / 2f)
+            }
+        }
         if (labels.any { RectF.intersects(bounds, it.bounds) }) return
         labels.add(
             ScreenLabel(

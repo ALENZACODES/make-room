@@ -135,6 +135,7 @@ object DinnerState {
         if (index == roomIndex || index !in rooms.indices) return
         roomIndex = index
         handTucked = emptySet()
+        clearTuckHistory()
         seatId = room.chairs.firstOrNull { it.id == "B2" }?.id ?: room.chairs.first().id
         showPlan = false
         recompute()
@@ -146,6 +147,7 @@ object DinnerState {
         seatId = id
         showPlan = false
         handTucked = emptySet()
+        clearTuckHistory()
         recompute()
     }
 
@@ -184,10 +186,41 @@ object DinnerState {
     var handTucked by mutableStateOf<Set<String>>(emptySet())
         private set
 
+    private val tuckHistory = mutableListOf<Pair<Set<String>, Boolean>>()
+
+    /** True when a tuck, a restore or showing the plan can be undone. */
+    var canUndo by mutableStateOf(false)
+        private set
+
+    private fun rememberTuckState() {
+        tuckHistory.add(handTucked to showPlan)
+        if (tuckHistory.size > 40) tuckHistory.removeAt(0)
+        canUndo = true
+    }
+
     /** Tucks a chair in, or lets it out again, and redraws the route for the current seat. */
     fun toggleTucked(id: String) {
         if (id == seatId || room.chairs.none { it.id == id }) return
+        rememberTuckState()
         handTucked = if (id in handTucked) handTucked - id else handTucked + id
+    }
+
+    /** Records the state before the plan is shown or hidden, so Undo can return to it. */
+    fun notePlanChange() {
+        rememberTuckState()
+    }
+
+    /** Puts the chairs and the plan back as they were before the last tuck, restore or plan change. */
+    fun undoTuck() {
+        val last = tuckHistory.removeLastOrNull() ?: return
+        handTucked = last.first
+        showPlan = last.second && result?.best != null
+        canUndo = tuckHistory.isNotEmpty()
+    }
+
+    private fun clearTuckHistory() {
+        tuckHistory.clear()
+        canUndo = false
     }
 
     private var sceneCache: Pair<String, SceneSnapshot>? = null

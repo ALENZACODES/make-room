@@ -3,6 +3,7 @@ package dev.johnk.makeroom.ui
 import dev.johnk.makeroom.core.Pt
 import dev.johnk.makeroom.core.Room
 import dev.johnk.makeroom.core.SceneSnapshot
+import dev.johnk.makeroom.core.drawnPath
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -236,7 +237,7 @@ internal fun SceneSnapshot.modelMarks(
     )
 
     for ((legIndex, leg) in legs.withIndex()) {
-        val path = routeCorners(leg.path)
+        val path = routeCorners(drawnPath(leg, this.blockedCells, this.cellCm))
         val pinchCell = leg.pinch?.let { cellAt(it) }
 
         var walked = 0.0
