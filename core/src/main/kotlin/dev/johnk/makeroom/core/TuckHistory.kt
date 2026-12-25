@@ -18,7 +18,18 @@ class TuckHistory {
 
     fun undo(): Pair<Set<String>, Boolean>? = if (entries.isEmpty()) null else entries.removeAt(entries.size - 1)
 
-    fun clear() = entries.clear()
+    /** Whether the explanation of the three-chair plan is open. Opening it does not change the undo steps. */
+    var whyShown: Boolean = false
+        private set
+
+    fun setWhyShown(open: Boolean) {
+        whyShown = open
+    }
+
+    fun clear() {
+        entries.clear()
+        whyShown = false
+    }
 
     override fun toString(): String = entries.toString()
 }

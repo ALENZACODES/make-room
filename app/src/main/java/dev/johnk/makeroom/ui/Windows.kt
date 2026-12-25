@@ -343,7 +343,7 @@ private fun ModelWindow() {
                         style = TextStyle(color = if (shortTurn > 0.05) Palette.red else Palette.navy, fontSize = 47.sp, fontWeight = FontWeight.Bold),
                     )
                     BasicText(
-                        text = "Door turn · " + cm1(doorFree) + " cm available · " + cm1(turnNeed) + " cm required" + if (shortTurn > 0.05) " · " + cm1(shortTurn) + " cm short" else "",
+                        text = "Door turn · " + cm1(doorFree) + " of " + cm1(turnNeed) + " cm" + if (shortTurn > 0.05) " · " + cm1(shortTurn) + " cm short" else "",
                         style = TextStyle(color = if (shortTurn > 0.05) Palette.red else Palette.navy, fontSize = 42.sp, fontWeight = FontWeight.Bold),
                     )
                     if (shortTurn > 0.05) {
@@ -363,7 +363,6 @@ private fun ModelWindow() {
                     }
                 }
                 val applied = allOpen && (state.showPlan || state.handTucked.isNotEmpty())
-                val whyOpen = remember { mutableStateOf(false) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     val planReady = !state.solving && best != null
                     if (!applied && planReady) BasicText(
@@ -394,17 +393,17 @@ private fun ModelWindow() {
                             text = "Undo",
                             modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(10.dp)).background(Palette.white, RoundedCornerShape(10.dp)).clickable {
                                 state.undoTuck()
-                            }.padding(horizontal = 14.dp, vertical = 10.dp),
+                            }.padding(horizontal = 22.dp, vertical = 14.dp),
                             style = TextStyle(color = Palette.navy, fontSize = 44.sp, fontWeight = FontWeight.Bold),
                         )
                     }
                 BasicText(
-                    text = if (whyOpen.value) "Hide why three chairs" else "Why three chairs?",
-                    modifier = Modifier.background(Palette.white, RoundedCornerShape(10.dp)).clickable { whyOpen.value = !whyOpen.value }.padding(horizontal = 12.dp, vertical = 8.dp),
+                    text = if (state.whyOpen) "Hide why three chairs" else "Why three chairs?",
+                    modifier = Modifier.background(Palette.white, RoundedCornerShape(10.dp)).clickable { state.showWhy(!state.whyOpen) }.padding(horizontal = 12.dp, vertical = 8.dp),
                     style = TextStyle(color = Palette.navy, fontSize = 39.sp, fontWeight = FontWeight.Bold),
                 )
                 }
-                if (whyOpen.value) {
+                if (state.whyOpen) {
                     for (line in state.smallerCombinations()) {
                         BasicText(text = line, style = TextStyle(color = Palette.navy, fontSize = 47.sp, fontWeight = FontWeight.Bold))
                     }

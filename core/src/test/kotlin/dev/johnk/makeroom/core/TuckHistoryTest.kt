@@ -26,6 +26,22 @@ class TuckHistoryTest {
     }
 
     @Test
+    fun undoAfterOpeningWhyThreeChairsRestoresTheLastTuck() {
+        val h = TuckHistory()
+        h.remember(emptySet(), false)
+        h.remember(setOf("A2"), false)
+        h.remember(setOf("A2", "A3"), false)
+        h.setWhyShown(true)
+        assertTrue(h.whyShown)
+        assertTrue(h.canUndo)
+        assertEquals(setOf("A2", "A3") to false, h.undo())
+        assertEquals(setOf("A2") to false, h.undo())
+        h.setWhyShown(false)
+        assertEquals(emptySet<String>() to false, h.undo())
+        assertFalse(h.canUndo)
+    }
+
+    @Test
     fun guestSeatStaysPutWhenItIsMarkedTucked() {
         val room = SampleRooms.all().first()
         val scene = DinnerScene(room, SampleRooms.defaultGuest())

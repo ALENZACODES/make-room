@@ -199,6 +199,15 @@ object DinnerState {
     var canUndo by mutableStateOf(false)
         private set
 
+    /** True while the explanation of the three-chair plan is open. */
+    var whyOpen by mutableStateOf(false)
+        private set
+
+    fun showWhy(open: Boolean) {
+        tuckHistory.setWhyShown(open)
+        whyOpen = tuckHistory.whyShown
+    }
+
     private fun rememberTuckState() {
         tuckHistory.remember(handTucked, showPlan)
         canUndo = true
@@ -257,6 +266,7 @@ fun toggleTucked(id: String) {
     private fun clearTuckHistory() {
         tuckHistory.clear()
         canUndo = false
+        whyOpen = false
     }
 
 
