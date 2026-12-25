@@ -156,7 +156,7 @@ private fun ModelWindow() {
         }
 
         Column(
-            modifier = Modifier.fillMaxSize().padding(bottom = 36.dp),
+            modifier = Modifier.fillMaxSize().padding(bottom = 8.dp),
         ) {
             Box(
                 modifier = Modifier
@@ -284,8 +284,7 @@ private fun ModelWindow() {
                 }
             }
 
-            Spacer(modifier = Modifier.height(28.dp))
-            Spacer(modifier = Modifier.height(36.dp))
+            Spacer(modifier = Modifier.height(16.dp))
             val issue = scene.blockedLeg()
             val best = state.result?.best
             val moves = best?.peopleAsked ?: 0
@@ -318,8 +317,10 @@ private fun ModelWindow() {
                     routeShortCm = if (widthShort) guestWidthCm - issue!!.gapCm else null,
                     blockedByTurn = issue?.blockedByTurn == true,
                 )
+                val tuckedNow = scene.chairs.filter { it.keptTucked }.map { it.chair.id }.toSet()
+                val tucksDone = state.recommendedTucks().isNotEmpty() && state.recommendedTucks().all { it in tuckedNow }
                 BasicText(
-                    text = verdict.overall,
+                    text = if (tucksDone && verdict.turningShort) "Path open · Door turn short" else if (tucksDone) "Path open · Door turn fits" else verdict.overall,
                     style = TextStyle(
                         color = if (!scene.check.ok || verdict.turningShort) Palette.red else Palette.navy,
                         fontSize = 62.sp,
@@ -327,7 +328,7 @@ private fun ModelWindow() {
                     ),
                 )
                 BasicText(
-                    text = verdict.route,
+                    text = if (tucksDone) "Route open across all 4 moments" else verdict.route,
                     style = TextStyle(
                         color = if (scene.check.ok) Palette.navy else Palette.red,
                         fontSize = 55.sp,
@@ -368,7 +369,7 @@ private fun ModelWindow() {
                     )
                 }
                 if (doorFree > 1.0) BasicText(
-                    text = verdict.turning,
+                    text = if (tucksDone && verdict.turningShort) "Door turn · " + cm1(doorFree) + " / " + cm1(turnNeed) + " cm" else if (tucksDone) "Door turn · " + cm1(doorFree) + " / " + cm1(turnNeed) + " cm · " + cm1(doorFree - turnNeed) + " cm spare" else verdict.turning,
                     style = TextStyle(
                         color = if (verdict.turningShort) Palette.red else Palette.navy,
                         fontSize = 52.sp,
@@ -377,7 +378,7 @@ private fun ModelWindow() {
                 )
                 if (verdict.turningShort && !state.whyOpen && verdict.moves != null) {
                     BasicText(
-                        text = "The three tucks do not clear the door turn. Slide A3 20 cm to clear it.",
+                        text = "Slide A3 left 20 cm to clear the turn.",
                         style = TextStyle(color = Palette.navy, fontSize = 59.sp),
                     )
                 }
@@ -390,85 +391,14 @@ private fun ModelWindow() {
                         )
                     }
                 }
-                val applied = allOpen && (state.showPlan || state.handTucked.isNotEmpty())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val planReady = !state.solving && best != null
-                    if (!applied && planReady) BasicText(
-                        text = if (state.previewPlan) "Hide preview" else "Preview moves",
-                        modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(50.dp)).background(Palette.white, RoundedCornerShape(50.dp)).clickable {
-                            state.setPreview(!state.previewPlan)
-                        }.padding(horizontal = 14.dp, vertical = 10.dp),
-                        style = TextStyle(color = Palette.navy, fontSize = 57.sp, fontWeight = FontWeight.Bold),
-                    )
-                    if (!applied && planReady) BasicText(
-                        text = if (remaining.size == 1) "Tuck " + remaining[0] else if (remaining.size == moves) "Apply all " + moves else "Apply remaining " + remaining.size,
-                        modifier = Modifier.background(Palette.navy, RoundedCornerShape(50.dp)).clickable {
-                            state.applyRecommended()
-                        }.padding(horizontal = 14.dp, vertical = 10.dp),
-                        style = TextStyle(color = Palette.white, fontSize = 57.sp, fontWeight = FontWeight.Bold),
-                    )
-                    if (applied) {
-                        BasicText(
-                            text = if (state.previewPlan) "Hide moves" else "Review moves",
-                            modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(50.dp)).background(Palette.white, RoundedCornerShape(50.dp)).clickable {
-                                state.setPreview(!state.previewPlan)
-                            }.padding(horizontal = 14.dp, vertical = 10.dp),
-                            style = TextStyle(color = Palette.navy, fontSize = 57.sp, fontWeight = FontWeight.Bold),
-                        )
-                    }
-                    if (applied && remaining.isEmpty() && (verdict.turningShort || state.a3SlideCm != 0.0)) {
-                        BasicText(
-                            text = if (state.a3SlideCm != 0.0) "Slide A3 back" else "Slide A3 20 cm",
-                            modifier = Modifier.background(Palette.navy, RoundedCornerShape(50.dp)).clickable {
-                                state.toggleA3Slide()
-                            }.padding(horizontal = 14.dp, vertical = 10.dp),
-                            style = TextStyle(color = Palette.white, fontSize = 57.sp, fontWeight = FontWeight.Bold),
-                        )
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (state.canUndo) {
-                    BasicText(
-                        text = "Undo",
-                        modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(50.dp)).background(Palette.white, RoundedCornerShape(50.dp)).clickable {
-                            state.undoTuck()
-                        }.padding(horizontal = 18.dp, vertical = 10.dp),
-                        style = TextStyle(color = Palette.navy, fontSize = 57.sp, fontWeight = FontWeight.Bold),
-                    )
-                }
-                BasicText(
-                    text = if (state.whyOpen) "Hide why" else "Why three chairs?",
-                    modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(50.dp)).background(Palette.white, RoundedCornerShape(50.dp)).clickable { state.showWhy(!state.whyOpen) }.padding(horizontal = 14.dp, vertical = 10.dp),
-                    style = TextStyle(color = Palette.navy, fontSize = 57.sp, fontWeight = FontWeight.Bold),
-                )
-                BasicText(
-                    text = "Back to Room",
-                    modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(50.dp)).background(Palette.white, RoundedCornerShape(50.dp)).clickable { close() }.padding(horizontal = 14.dp, vertical = 10.dp),
-                    style = TextStyle(color = Palette.navy, fontSize = 57.sp, fontWeight = FontWeight.Bold),
-                )
-                }
-                if (state.whyOpen) {
-                    // One short line, so the panel stays low enough that the back chair labels stay in view.
-                    val names = state.recommendedTucks().joinToString(", ")
-                    val why = "All 16 layouts using fewer than three chair changes failed. " + names + " open the travel path across all four moments."
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 6.dp)
-                            .border(2.dp, Palette.navy, RoundedCornerShape(10.dp))
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                    ) {
-                        BasicText(text = "Why three chairs?", style = TextStyle(color = Palette.navy, fontSize = 45.sp, fontWeight = FontWeight.Bold))
-                        BasicText(text = why, style = TextStyle(color = Palette.navy, fontSize = 45.sp))
-                    }
-                }
                 val rows = listOf(
                     scene.chairs.filter { it.chair.id.startsWith("B") } +
                         scene.chairs.filter { it.chair.id.startsWith("A") },
                 )
                 for (rowChairs in rows) {
+                    // Own row, separated from Back to Room so a selector tap cannot close the window.
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         for (placement in rowChairs) {
@@ -481,7 +411,7 @@ private fun ModelWindow() {
                                     .border(2.dp, Palette.navy, RoundedCornerShape(50.dp))
                                     .background(if (active) Palette.navy else Palette.white, RoundedCornerShape(50.dp))
                                     .clickable { toggle(id) }
-                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
                                 style = TextStyle(
                                     color = if (active) Palette.white else Palette.navy,
                                     fontSize = 45.sp,
@@ -489,6 +419,78 @@ private fun ModelWindow() {
                                 ),
                             )
                         }
+                    }
+                }
+                val applied = allOpen && (state.showPlan || state.handTucked.isNotEmpty())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val planReady = !state.solving && best != null
+                    if (!applied && planReady) BasicText(
+                        text = if (state.previewPlan) "Hide preview" else "Preview moves",
+                        modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(50.dp)).background(Palette.white, RoundedCornerShape(50.dp)).clickable {
+                            state.setPreview(!state.previewPlan)
+                        }.padding(horizontal = 14.dp, vertical = 6.dp),
+                        style = TextStyle(color = Palette.navy, fontSize = 57.sp, fontWeight = FontWeight.Bold),
+                    )
+                    if (!applied && planReady) BasicText(
+                        text = if (remaining.size == 1) "Tuck " + remaining[0] else if (remaining.size == moves) "Apply all " + moves else "Apply remaining " + remaining.size,
+                        modifier = Modifier.background(Palette.navy, RoundedCornerShape(50.dp)).clickable {
+                            state.applyRecommended()
+                        }.padding(horizontal = 14.dp, vertical = 6.dp),
+                        style = TextStyle(color = Palette.white, fontSize = 57.sp, fontWeight = FontWeight.Bold),
+                    )
+                    if (applied) {
+                        BasicText(
+                            text = if (state.previewPlan) "Hide moves" else "Review moves",
+                            modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(50.dp)).background(Palette.white, RoundedCornerShape(50.dp)).clickable {
+                                state.setPreview(!state.previewPlan)
+                            }.padding(horizontal = 14.dp, vertical = 6.dp),
+                            style = TextStyle(color = Palette.navy, fontSize = 57.sp, fontWeight = FontWeight.Bold),
+                        )
+                    }
+                    if (applied && remaining.isEmpty() && (verdict.turningShort || state.a3SlideCm != 0.0)) {
+                        BasicText(
+                            text = if (state.a3SlideCm != 0.0) "Slide A3 back" else "Slide A3 20 cm",
+                            modifier = Modifier.background(Palette.navy, RoundedCornerShape(50.dp)).clickable {
+                                state.toggleA3Slide()
+                            }.padding(horizontal = 14.dp, vertical = 6.dp),
+                            style = TextStyle(color = Palette.white, fontSize = 57.sp, fontWeight = FontWeight.Bold),
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (state.canUndo) {
+                    BasicText(
+                        text = "Undo",
+                        modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(50.dp)).background(Palette.white, RoundedCornerShape(50.dp)).clickable {
+                            state.undoTuck()
+                        }.padding(horizontal = 18.dp, vertical = 6.dp),
+                        style = TextStyle(color = Palette.navy, fontSize = 57.sp, fontWeight = FontWeight.Bold),
+                    )
+                }
+                BasicText(
+                    text = if (state.whyOpen) "Hide why" else "Why three chairs?",
+                    modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(50.dp)).background(Palette.white, RoundedCornerShape(50.dp)).clickable { state.showWhy(!state.whyOpen) }.padding(horizontal = 14.dp, vertical = 6.dp),
+                    style = TextStyle(color = Palette.navy, fontSize = 57.sp, fontWeight = FontWeight.Bold),
+                )
+                BasicText(
+                    text = "Back to Room",
+                    modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(50.dp)).background(Palette.white, RoundedCornerShape(50.dp)).clickable { close() }.padding(horizontal = 14.dp, vertical = 6.dp),
+                    style = TextStyle(color = Palette.navy, fontSize = 57.sp, fontWeight = FontWeight.Bold),
+                )
+                }
+                if (state.whyOpen) {
+                    // One short line, so the panel stays low enough that the back chair labels stay in view.
+                    val names = state.recommendedTucks().joinToString(", ")
+                    val why = "All 16 layouts with fewer changes failed. Tucking " + names + " opens the route across all four moments."
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp)
+                            .border(2.dp, Palette.navy, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        BasicText(text = "Why three chairs?", style = TextStyle(color = Palette.navy, fontSize = 45.sp, fontWeight = FontWeight.Bold))
+                        BasicText(text = why, style = TextStyle(color = Palette.navy, fontSize = 45.sp))
                     }
                 }
             }
@@ -659,11 +661,11 @@ private fun widePlate(parent: Entity, head: String, text: String, short: Boolean
 private fun footprintPlate(parent: Entity, widthM: Float, depthM: Float): Entity {
     val bmp = android.graphics.Bitmap.createBitmap(256, 220, android.graphics.Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(bmp)
-    canvas.drawColor(android.graphics.Color.rgb(232, 236, 244))
+    canvas.drawColor(android.graphics.Color.rgb(214, 222, 236))
     val border = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     border.color = android.graphics.Color.rgb(1, 31, 91)
     border.style = android.graphics.Paint.Style.STROKE
-    border.strokeWidth = 10f
+    border.strokeWidth = 18f
     border.pathEffect = android.graphics.DashPathEffect(floatArrayOf(22f, 14f), 0f)
     canvas.drawRect(8f, 8f, 248f, 212f, border)
     val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
@@ -671,12 +673,12 @@ private fun footprintPlate(parent: Entity, widthM: Float, depthM: Float): Entity
     paint.textSize = 62f
     paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
     paint.textAlign = android.graphics.Paint.Align.CENTER
-    canvas.drawText("A3 here", 128f, 128f, paint)
+    // The words are a separate label beside the footprint, so the floor mark stays a plain outline.
     val mat = UnlitMaterial.create(BlendingMode.OPAQUE)
     mat.setBaseColor(Color4.fromSRGBHex("#FFFFFF"))
     mat.setBaseColorTexture(TextureResource.create(bmp))
-    val w = if (widthM > 0.01f) widthM else 0.046f
-    val d = if (depthM > 0.01f) depthM else 0.044f
+    val w = (if (widthM > 0.01f) widthM else 0.046f) * 1.1f
+    val d = (if (depthM > 0.01f) depthM else 0.044f) * 1.1f
     val plate = ModelEntity(MeshResource.createPlane(w, d, 0.002f), mat)
     plate.setName("make-room-label")
     check(parent.addChild(plate))
@@ -1482,7 +1484,7 @@ private fun updateChairs(
         }
         val short = needCm - freeCm
         val head = if (short > 0.05) {
-            "Advisory · " + cm1(short) + " cm short"
+            "Door turn · " + cm1(short) + " cm short"
         } else {
             "Door turn · " + cm1(-short) + " cm spare"
         }
@@ -1496,11 +1498,7 @@ private fun updateChairs(
         // far enough left that its right edge clears the outer ring.
         val plateHalfCm = 0.17 / METRES_PER_CM
         // While Why is open the model is smaller and the left edge clips this plate, so move it inward.
-        val plateAt = if (whyOpen) {
-            Pt(door.x + outerR + plateHalfCm + 24.0, door.y - 6.0)
-        } else {
-            Pt(door.x - outerR - plateHalfCm - 30.0, door.y - 6.0)
-        }
+        val plateAt = Pt(door.x + outerR + plateHalfCm + 24.0, door.y - 6.0)
         tag.editPose {
             position = positionOf(plateAt, 70.0)
             scaleVector = Vector3(1f, 1f, 1f)
@@ -1560,15 +1558,15 @@ private fun updateChairs(
         }
         val here = arrowLabel(layer, "A3 here")
         here.editPose {
-            position = positionOf(Pt(to.x + 18.0, to.y + 62.0), 78.0)
-            scaleVector = Vector3(0.7f, 0.62f, 1f)
+            position = positionOf(Pt(to.x + side.x * 55.0, to.y + side.y * 55.0), 72.0)
+            scaleVector = Vector3(0.85f, 0.75f, 1f)
         }
         val tag = arrowLabel(layer, "← 20 cm")
         val midPt = Pt((from.x + to.x) / 2.0, (from.y + to.y) / 2.0)
         tag.editPose {
             // In the clear gap in front of A3 and the destination, below the chair seats.
-            position = positionOf(Pt(midPt.x, midPt.y - 70.0), 62.0)
-            scaleVector = Vector3(1.05f, 0.9f, 1f)
+            position = positionOf(Pt(midPt.x, midPt.y - 36.0), 70.0)
+            scaleVector = Vector3(0.8f, 0.7f, 1f)
         }
         slideLayer = layer
         placeLayer(content, layer)
@@ -1769,7 +1767,7 @@ fun show(
         pose.position = Vector3(base.x, base.y * c - base.z * sn + lift - 0.055f, base.y * sn + base.z * c)
         pose.eulerAngles = EulerAngles(baseRot.pitch + modelAngle(VIEW_PITCH), baseRot.yaw, baseRot.roll)
         // Why adds a section to the panel and shortens the model area. Pull the model back so the top labels stay in view.
-        val fit = if (whyOpen) 0.68f else 1f
+        val fit = 1f
         pose.position = Vector3(pose.position.x * fit, pose.position.y * fit - (if (whyOpen) 0.02f else 0f), pose.position.z * fit)
         // Scale each top-level piece about its own centre, from its saved size, so repeated draws do not shrink it.
         val baseScale = baseScales.getOrPut(piece) { pose.scaleVector }
