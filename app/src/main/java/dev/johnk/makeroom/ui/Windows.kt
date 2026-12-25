@@ -698,6 +698,65 @@ private fun footprintPlate(parent: Entity, widthM: Float, depthM: Float): Entity
     return plate
 }
 
+
+private fun destinationPlate(parent: Entity): Entity {
+    val bmp = android.graphics.Bitmap.createBitmap(960, 560, android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bmp)
+    canvas.drawColor(android.graphics.Color.WHITE)
+    val navy = android.graphics.Color.rgb(1, 31, 91)
+    val frame = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    frame.color = navy
+    frame.style = android.graphics.Paint.Style.STROKE
+    frame.strokeWidth = 8f
+    canvas.drawRect(4f, 4f, 956f, 556f, frame)
+
+    val seat = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    seat.color = android.graphics.Color.WHITE
+    seat.style = android.graphics.Paint.Style.FILL
+    val border = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    border.color = navy
+    border.style = android.graphics.Paint.Style.STROKE
+    border.strokeWidth = 22f
+    canvas.drawRoundRect(150f, 100f, 430f, 168f, 16f, 16f, seat)
+    canvas.drawRoundRect(150f, 100f, 430f, 168f, 16f, 16f, border)
+    canvas.drawRoundRect(130f, 168f, 450f, 430f, 22f, 22f, seat)
+    canvas.drawRoundRect(130f, 168f, 450f, 430f, 22f, 22f, border)
+
+    val ghost = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    ghost.color = navy
+    ghost.style = android.graphics.Paint.Style.STROKE
+    ghost.strokeWidth = 10f
+    canvas.drawRoundRect(700f, 190f, 900f, 410f, 18f, 18f, ghost)
+
+    val arrow = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    arrow.color = navy
+    arrow.style = android.graphics.Paint.Style.FILL
+    canvas.drawRect(500f, 278f, 690f, 322f, arrow)
+    val head = android.graphics.Path()
+    head.moveTo(455f, 300f)
+    head.lineTo(530f, 236f)
+    head.lineTo(530f, 364f)
+    head.close()
+    canvas.drawPath(head, arrow)
+
+    val text = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    text.color = navy
+    text.typeface = android.graphics.Typeface.DEFAULT_BOLD
+    text.textAlign = android.graphics.Paint.Align.CENTER
+    text.textSize = 64f
+    canvas.drawText("A3 here", 260f, 70f, text)
+    text.textSize = 56f
+    canvas.drawText("← 20 cm left", 690f, 520f, text)
+
+    val mat = UnlitMaterial.create(BlendingMode.OPAQUE)
+    mat.setBaseColor(Color4.fromSRGBHex("#FFFFFF"))
+    mat.setBaseColorTexture(TextureResource.create(bmp))
+    val plate = ModelEntity(MeshResource.createPlane(0.30f, 0.175f, 0.004f), mat)
+    plate.setName("make-room-label")
+    check(parent.addChild(plate))
+    return plate
+}
+
 private fun arrowLabel(parent: Entity, text: String): Entity {
     val bmp = android.graphics.Bitmap.createBitmap(420, 80, android.graphics.Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(bmp)
@@ -1554,6 +1613,7 @@ private fun updateChairs(
         dropLayer(slideLayer)
         slideLayer = null
         chairs["A3"]?.label?.editPose { scaleVector = Vector3(1f, 1f, 1f) }
+        chairs["A2"]?.label?.editPose { scaleVector = Vector3(1f, 1f, 1f) }
         if (fadedLegs) {
             val solidLeg = UnlitMaterial.create(BlendingMode.OPAQUE).apply {
                 setBaseColor(Color4.fromSRGBHex("#7D8A9A"))
@@ -1576,106 +1636,16 @@ private fun updateChairs(
         val to = Pt(from.x + side.x * 20.0, from.y + side.y * 20.0)
 
         val layer = Entity()
-        // Solid white chair at the destination, with a slightly larger navy copy
-        // behind each part so the silhouette reads as a navy border.
-        val ghostWhite = UnlitMaterial.create(BlendingMode.OPAQUE).apply {
-            setBaseColor(Color4.fromSRGBHex("#FFFFFF"))
-        }
-        val ghostNavy = UnlitMaterial.create(BlendingMode.OPAQUE).apply {
-            setBaseColor(Color4.fromSRGBHex("#011F5B"))
-        }
-        val source = chairs["A3"]?.parent
-        if (source != null) {
-            val dest = positionOf(to, 0.0)
-            val dx = dest.x
-            val dz = dest.z
-            for (child in source.getChildren()) {
-                val pose = child.components.get(TransformComponent::class.java) ?: continue
-                if (child.getName() == "make-room-label") continue
-                val copy = ModelEntity(mesh, ghostWhite)
-                copy.editPose {
-                    position = Vector3(pose.position.x + dx, pose.position.y + 0.016f, pose.position.z + dz)
-                    scaleVector = pose.scaleVector
-                    eulerAngles = pose.eulerAngles
-                }
-                check(layer.addChild(copy))
-            }
-        }
         chairs["A3"]?.label?.editPose { scaleVector = Vector3(0.001f, 0.001f, 0.001f) }
-        // Flat full-size outline in front of the destination, so the white chair
-        // and navy border stay visible even when the chair copies sit behind A3.
-        val mark = positionOf(Pt(to.x, to.y - 62.0), 108.0)
-        val chairW = 0.058f
-        val chairD = 0.050f
-        box(layer, ghostNavy, mark, Vector3(chairW, 0.004f, chairD), 0.0)
-        box(
-            layer,
-            ghostWhite,
-            Vector3(mark.x, mark.y + 0.003f, mark.z),
-            Vector3(chairW - 0.010f, 0.004f, chairD - 0.010f),
-            0.0,
-        )
-        // Light grey, the look of the leg colour at about 30% over the table.
-        val fade = UnlitMaterial.create(BlendingMode.OPAQUE).apply {
-            setBaseColor(Color4.fromSRGBHex("#D8DCE1"))
-        }
-        for (id in listOf("A2", "A3")) {
-            chairs[id]?.legs?.forEach { leg ->
-                (leg as? ModelEntity)?.components?.set(
-                    com.pico.spatial.core.ecs.ModelComponent(mesh, fade)
-                )
-            }
-        }
-        fadedLegs = true
-        val arrowPaint = solid("#011F5B")
-        // Straight shaft in front of the chairs, from A3 toward the destination.
-        val start = positionOf(Pt(from.x + 6.0, from.y - 78.0), 96.0)
-        val end = positionOf(Pt(to.x - 4.0, to.y - 78.0), 96.0)
-        val shaftLen = kotlin.math.hypot((end.x - start.x).toDouble(), (end.z - start.z).toDouble()).toFloat()
-        val yaw = Math.toDegrees(kotlin.math.atan2((end.x - start.x).toDouble(), (end.z - start.z).toDouble()))
-        box(
-            parent = layer,
-            paint = arrowPaint,
-            centre = Vector3((start.x + end.x) / 2f, start.y, (start.z + end.z) / 2f),
-            size = Vector3(0.012f, 0.008f, (shaftLen * 0.72f).coerceAtLeast(0.03f)),
-            yaw = yaw,
-        )
-        // Big head: two short bars meeting at the destination end.
-        val head = 0.034f
-        for (sideYaw in listOf(yaw + 32.0, yaw - 32.0)) {
-            val rad = Math.toRadians(sideYaw)
-            val hx = end.x - (kotlin.math.sin(rad) * head * 0.45).toFloat()
-            val hz = end.z - (kotlin.math.cos(rad) * head * 0.45).toFloat()
-            box(
-                parent = layer,
-                paint = arrowPaint,
-                centre = Vector3(hx, end.y, hz),
-                size = Vector3(0.010f, 0.008f, head),
-                yaw = sideYaw,
-            )
-        }
-        val hereAt = Pt(to.x - 8.0, to.y + 108.0)
-        val here = arrowLabel(layer, "A3 here")
-        here.editPose {
-            position = positionOf(hereAt, 132.0)
-            scaleVector = Vector3(0.78f, 0.78f, 1f)
-        }
-        val leadFrom = positionOf(Pt(hereAt.x, hereAt.y - 16.0), 120.0)
-        val leadTo = positionOf(Pt(to.x, to.y + 18.0), 90.0)
-        val leadLen = kotlin.math.hypot((leadTo.x - leadFrom.x).toDouble(), (leadTo.z - leadFrom.z).toDouble())
-        if (leadLen > 0.004) {
-            val leader = box(
-                parent = layer,
-                paint = arrowPaint,
-                centre = Vector3((leadFrom.x + leadTo.x) / 2f, (leadFrom.y + leadTo.y) / 2f, (leadFrom.z + leadTo.z) / 2f),
-                size = Vector3(0.004f, 0.004f, leadLen.toFloat()),
-                yaw = Math.toDegrees(kotlin.math.atan2((leadTo.x - leadFrom.x).toDouble(), (leadTo.z - leadFrom.z).toDouble())),
-            )
-        }
-        val tag = arrowLabel(layer, "← 20 cm left")
-        tag.editPose {
-            position = positionOf(Pt(from.x - 118.0, from.y - 8.0), 118.0)
-            scaleVector = Vector3(0.92f, 0.78f, 1f)
+        chairs["A2"]?.label?.editPose { scaleVector = Vector3(0.001f, 0.001f, 0.001f) }
+        // One opaque textured plate, drawn the same way as the door-turn plate
+        // and the "A3 here" label. The chair outline, arrow and both captions
+        // are painted into the bitmap.
+        val mark = destinationPlate(layer)
+        val mid = Pt((from.x + to.x) / 2.0 - 10.0, (from.y + to.y) / 2.0 + 78.0)
+        mark.editPose {
+            position = positionOf(mid, 150.0)
+            scaleVector = Vector3(1f, 1f, 1f)
         }
         slideLayer = layer
         placeLayer(content, layer)
