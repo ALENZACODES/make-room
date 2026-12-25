@@ -1464,18 +1464,15 @@ private fun updateChairs(
         val side = Pt(kotlin.math.cos(r), kotlin.math.sin(r))
         val from = a3.centre
         val to = Pt(from.x + side.x * 20.0, from.y + side.y * 20.0 - 55.0)
-        val ghost = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
-            setBaseColor(Color4.fromSRGBHex("#011F5B"))
-            setOpacity(0.92f)
-        }
+        val ghost = solid("#697E99")
         val up = 190.0
         box(parent = layer, paint = ghost, centre = positionOf(to, up), size = modelVector(46.0 * m, 8.0 * m, 44.0 * m), yaw = 0.0)
         val edgePaint = solid("#011F5B")
         for ((ox, oz, sx, sz) in listOf(
-            listOf(0.0, 22.0, 46.0, 3.0),
-            listOf(0.0, -22.0, 46.0, 3.0),
-            listOf(23.0, 0.0, 3.0, 44.0),
-            listOf(-23.0, 0.0, 3.0, 44.0),
+            listOf(0.0, 22.0, 52.0, 7.0),
+            listOf(0.0, -22.0, 52.0, 7.0),
+            listOf(23.0, 0.0, 7.0, 50.0),
+            listOf(-23.0, 0.0, 7.0, 50.0),
         )) {
             val c = positionOf(to, up + 5.0)
             box(parent = layer, paint = edgePaint, centre = Vector3(c.x + (ox * m).toFloat(), c.y, c.z + (oz * m).toFloat()), size = modelVector(sx * m, 3.0 * m, sz * m), yaw = 0.0)
@@ -1529,7 +1526,7 @@ private fun updateChairs(
         val need = if (leg.blockedByTurn) turnNeedCm else guestWidthCm
         val tag = widePlate(layer, "Blocked · " + cm1(have) + " cm", "", true)
         // y grows away from the entrance, toward the back of the view. Put the label in front of the bend.
-        val at = Pt(p.x - 40.0, p.y - 160.0)
+        val at = Pt(p.x - 210.0, p.y - 210.0)
         tag.editPose {
             position = positionOf(at, 80.0)
             scaleVector = Vector3(0.85f, 0.85f, 0.85f)
