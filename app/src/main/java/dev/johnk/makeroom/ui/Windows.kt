@@ -36,6 +36,7 @@ import com.pico.spatial.core.math.EulerAngles
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.ui.foundation.content.SpatialView
 import com.pico.spatial.ui.foundation.dsl.Form
+import com.pico.spatial.ui.foundation.dsl.Placement
 import com.pico.spatial.ui.foundation.dsl.SpatialAppScope
 import com.pico.spatial.ui.foundation.dsl.WindowContainer
 import com.pico.spatial.ui.foundation.dsl.WindowContainerSize
@@ -99,6 +100,7 @@ internal fun SpatialAppScope.registerModelWindow() {
 
 @Composable
 private fun ModelWindow() {
+    val navigator = LocalSpatialNavigator.current
     val state = DinnerState
     val room = state.room
     val scene = state.scene()
@@ -108,7 +110,8 @@ private fun ModelWindow() {
     key(room) {
         val canvas = remember { mutableStateOf(false) }
 
-        Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+          Box(Modifier.weight(1f).fillMaxWidth()) {
             if (canvas.value) {
                 BoxModelView(
                     room = room,
@@ -174,19 +177,17 @@ private fun ModelWindow() {
                             .padding(12.dp),
                         style = TextStyle(
                             color = Palette.red,
-                            fontSize = 18.sp,
+                            fontSize = 40.sp,
                             fontWeight = FontWeight.Bold,
                         ),
                     )
                 }
             }
 
+          }
+          Box(Modifier.fillMaxWidth().background(Palette.white).padding(vertical = 10.dp)) {
             BasicText(
-                text = if (canvas.value) {
-                    "Try 3D model again"
-                } else {
-                    "Use canvas"
-                },
+                text = "Close",
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .background(
@@ -194,14 +195,15 @@ private fun ModelWindow() {
                         RoundedCornerShape(10.dp),
                     )
                     .clickable {
-                        canvas.value = !canvas.value
+                        navigator.closeWindowContainer()
                     }
                     .padding(12.dp),
                 style = TextStyle(
                     color = Palette.navy,
-                    fontSize = 18.sp,
+                    fontSize = 44.sp,
                 ),
             )
+          }
         }
     }
 }
@@ -265,6 +267,12 @@ private class Tabletop(
     private var owner: SpatialViewContent? = null
     private var root: Entity? = null
     private var marks: Entity? = null
+
+    // Top-level pieces handed to the view. On this emulator an empty
+    // root entity added to the view never draws its children, while the
+    // same pieces draw when each one is added to the view directly.
+    private val shown = mutableListOf<Entity>()
+    private val tilted = mutableMapOf<Entity, Pair<Vector3, EulerAngles>>()
 
     private var lastScene: SceneSnapshot? = null
     private var lastWidth = 0.0
@@ -485,11 +493,15 @@ private class Tabletop(
             val node = chairs.getValue(id)
 
             if (node.centre != placement.centre) {
+                tilted.remove(node.parent)
                 node.parent.editPose {
                     position = positionOf(
                         placement.centre,
                         0.0,
                     )
+                }
+                if (node.parent in shown) {
+                    tiltIntoView(node.parent)
                 }
 
                 node.centre = placement.centre
@@ -532,7 +544,12 @@ private class Tabletop(
         }
 
         marks?.let { old ->
-            parent.removeChild(old)
+            if (shown.remove(old)) {
+                owner?.removeEntity(old)
+            } else {
+                parent.removeChild(old)
+            }
+            tilted.remove(old)
             old.destroy(true)
         }
 
@@ -591,6 +608,21 @@ private class Tabletop(
 
         if (firstBuild) {
             content.addEntity(parent)
+            for (piece in parent.getChildren().toList()) {
+                parent.removeChild(piece)
+                tiltIntoView(piece)
+                content.addEntity(piece)
+                shown.add(piece)
+            }
+        } else {
+            marks?.let { layer ->
+                if (layer !in shown) {
+                    parent.removeChild(layer)
+                    tiltIntoView(layer)
+                    content.addEntity(layer)
+                    shown.add(layer)
+                }
+            }
         }
 
         lastScene = scene
@@ -601,11 +633,45 @@ private class Tabletop(
      * Release the hierarchy when the window closes,
      * the room changes or the canvas is selected.
      */
+    /**
+     * Turns one top-level piece by the tabletop pitch around the
+     * room centre, so the model is seen from above and in front.
+     */
+    private fun tiltIntoView(piece: Entity) {
+        if (piece in tilted) return
+        val pose: TransformComponent = piece.components.get(TransformComponent::class.java)
+            ?: TransformComponent()
+        val base = pose.position
+        val baseRot = pose.eulerAngles
+        tilted[piece] = base to baseRot
+        val a = Math.toRadians(50.0)
+        val c = Math.cos(a).toFloat()
+        val sn = Math.sin(a).toFloat()
+        pose.position = Vector3(
+            base.x,
+            base.y * c - base.z * sn,
+            base.y * sn + base.z * c,
+        )
+        pose.eulerAngles = EulerAngles(
+            baseRot.pitch + modelAngle(50.0),
+            baseRot.yaw,
+            baseRot.roll,
+        )
+        piece.components.set(pose)
+    }
+
     fun clear() {
-        root?.let { modelRoot ->
+        for (piece in shown) {
             runCatching {
-                owner?.removeEntity(modelRoot)
+                owner?.removeEntity(piece)
             }
+            runCatching {
+                piece.destroy(true)
+            }
+        }
+        shown.clear()
+        tilted.clear()
+        root?.let { modelRoot ->
 
             runCatching {
                 modelRoot.destroy(true)

@@ -37,7 +37,7 @@ fun mainApp(scope: SpatialAppScope) =
             },
         ) {
             PicoTheme {
-                TimelineWindow(Modifier.windowConstraints(minWidth = 600.dp, minHeight = 560.dp))
+                TimelineWindow(Modifier.windowConstraints(width = 360.dp, height = 640.dp))
             }
         }
         WindowContainer(
@@ -51,7 +51,7 @@ fun mainApp(scope: SpatialAppScope) =
             },
         ) {
             PicoTheme {
-                MoveSheetWindow(Modifier.windowConstraints(minWidth = 600.dp, minHeight = 800.dp))
+                MoveSheetWindow(Modifier.windowConstraints(width = 360.dp, height = 800.dp))
             }
         }
 
