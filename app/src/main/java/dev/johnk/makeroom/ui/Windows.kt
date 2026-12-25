@@ -27,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.pico.spatial.ui.design.Button
@@ -160,7 +161,8 @@ private fun ModelWindow() {
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .clipToBounds(),
             ) {
                 if (canvas) {
                     BoxModelView(
@@ -341,9 +343,7 @@ private fun ModelWindow() {
                 val remaining = state.recommendedTucks().filter { it !in tuckedIds }
                 val doneCount = moves - remaining.size
                 val partial = !state.solving && best != null && doneCount > 0 && remaining.isNotEmpty()
-                if (!state.solving && best != null) {
-                    BasicText(
-                        text = if (partial) {
+                val statusLine = if (partial) {
                             "Done: " + state.recommendedTucks().filter { it in tuckedIds }.joinToString(", ") +
                                 " tucked · " + doneCount + " of " + moves +
                                 if (remaining.size == 1) {
@@ -354,12 +354,15 @@ private fun ModelWindow() {
                         } else if (moves > 0 && remaining.isEmpty() && state.a3SlideCm != 0.0) {
                             moves.toString() + " tucks + 1 slide"
                         } else if (moves > 0 && remaining.isEmpty()) {
-                            moves.toString() + " of " + moves + " moves applied"
+                            ""
                         } else if (state.showPlan && allOpen) {
                             moves.toString() + " chairs moved · Minimum solution"
                         } else {
                             moves.toString() + " chair moves needed. No smaller set opens all four."
-                        },
+                        }
+                if (!state.solving && best != null && statusLine.isNotEmpty()) {
+                    BasicText(
+                        text = statusLine,
                         style = TextStyle(color = Palette.navy, fontSize = 61.sp, fontWeight = FontWeight.Bold),
                     )
                 }
@@ -374,7 +377,7 @@ private fun ModelWindow() {
                 if (verdict.turningShort && !state.whyOpen && verdict.moves != null) {
                     BasicText(
                         text = "The three tucks do not clear the door turn. Slide A3 20 cm to clear it.",
-                        style = TextStyle(color = Palette.navy, fontSize = 47.sp),
+                        style = TextStyle(color = Palette.navy, fontSize = 59.sp),
                     )
                 }
                 if (state.previewPlan && best != null && !partial) {
@@ -447,7 +450,16 @@ private fun ModelWindow() {
                     // One short line, so the panel stays low enough that the back chair labels stay in view.
                     val names = state.recommendedTucks().joinToString(", ")
                     val why = "All 16 layouts using fewer than three chair changes failed. " + names + " open the travel path across all four moments."
-                    BasicText(text = why, style = TextStyle(color = Palette.navy, fontSize = 36.sp, fontWeight = FontWeight.Bold))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp)
+                            .border(2.dp, Palette.navy, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        BasicText(text = "Why three chairs?", style = TextStyle(color = Palette.navy, fontSize = 45.sp, fontWeight = FontWeight.Bold))
+                        BasicText(text = why, style = TextStyle(color = Palette.navy, fontSize = 45.sp))
+                    }
                 }
                 val rows = listOf(
                     scene.chairs.filter { it.chair.id.startsWith("B") } +
@@ -471,7 +483,7 @@ private fun ModelWindow() {
                                     .padding(horizontal = 8.dp, vertical = 10.dp),
                                 style = TextStyle(
                                     color = if (active) Palette.white else Palette.navy,
-                                    fontSize = 36.sp,
+                                    fontSize = 45.sp,
                                     fontWeight = FontWeight.Bold,
                                 ),
                             )
@@ -1323,7 +1335,7 @@ private fun updateChairs(
                 // sideways off the arrow instead of back toward the wall.
                 // Badge 3 belongs to the far-side chair. Step it past the B3 name,
                 // to the right, so the number sits outside the label.
-                if (far) Pt(from.x + 78.0, from.y - 62.0) else Pt(from.x - ux * 92.0, from.y - uy * 92.0)
+                if (far) Pt(from.x + 120.0, from.y - 20.0) else Pt(from.x - ux * 92.0, from.y - uy * 92.0)
             } else {
                 Pt(from.x, from.y - 62.0)
             }
@@ -1412,7 +1424,7 @@ private fun updateChairs(
         }
         val short = needCm - freeCm
         val head = if (short > 0.05) {
-            "Door turn · " + cm1(short) + " cm short"
+            "Advisory · " + cm1(short) + " cm short"
         } else {
             "Door turn · " + cm1(-short) + " cm spare"
         }
@@ -1463,44 +1475,56 @@ private fun updateChairs(
         val r = Math.toRadians(a3.chair.facingDeg)
         val side = Pt(kotlin.math.cos(r), kotlin.math.sin(r))
         val from = a3.centre
-        val to = Pt(from.x + side.x * 20.0, from.y + side.y * 20.0 - 20.0)
-        val ghost = solid("#011F5B")
-        val up = 250.0
-        box(parent = layer, paint = ghost, centre = positionOf(to, up), size = modelVector(62.0 * m, 10.0 * m, 58.0 * m), yaw = 0.0)
-        val edgePaint = solid("#FFFFFF")
-        val arrowPaint = solid("#011F5B")
+        // The destination is where A3 actually ends up after the 20 cm slide, on the model floor.
+        val to = Pt(from.x + side.x * 20.0, from.y + side.y * 20.0)
+        val ghost = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
+            setBaseColor(Color4.fromSRGBHex("#011F5B"))
+            setOpacity(0.45f)
+        }
+        val up = 46.0
+        box(parent = layer, paint = ghost, centre = positionOf(to, up), size = modelVector(46.0 * m, 6.0 * m, 44.0 * m), yaw = 0.0)
+        val edgePaint = solid("#011F5B")
         for ((ox, oz, sx, sz) in listOf(
-            listOf(0.0, 22.0, 52.0, 7.0),
-            listOf(0.0, -22.0, 52.0, 7.0),
-            listOf(23.0, 0.0, 7.0, 50.0),
-            listOf(-23.0, 0.0, 7.0, 50.0),
+            listOf(0.0, 22.0, 46.0, 3.0),
+            listOf(0.0, -22.0, 46.0, 3.0),
+            listOf(23.0, 0.0, 3.0, 44.0),
+            listOf(-23.0, 0.0, 3.0, 44.0),
         )) {
-            val c = positionOf(to, up + 5.0)
+            val c = positionOf(to, up + 4.0)
             box(parent = layer, paint = edgePaint, centre = Vector3(c.x + (ox * m).toFloat(), c.y, c.z + (oz * m).toFloat()), size = modelVector(sx * m, 3.0 * m, sz * m), yaw = 0.0)
         }
-        // Arrow from the chair to the destination, drawn in front of the chair so it is not hidden.
-        val start = Pt(from.x, from.y - 70.0)
-        val end = Pt(to.x, to.y - 10.0)
+        // Thick navy arrow with a white outline, from A3's current position to the destination.
+        val outline = solid("#FFFFFF")
+        val arrowPaint = solid("#011F5B")
+        val start = Pt(from.x + side.x * 24.0, from.y + side.y * 24.0)
+        val end = Pt(to.x - side.x * 26.0, to.y - side.y * 26.0)
         val dx = end.x - start.x
         val dy = end.y - start.y
         val len = kotlin.math.hypot(dx, dy)
         if (len > 1.0) {
             val mid = Pt((start.x + end.x) / 2.0, (start.y + end.y) / 2.0)
-            box(parent = layer, paint = arrowPaint, centre = positionOf(mid, up), size = modelVector(16.0 * m, 8.0 * m, len * m), yaw = Math.toDegrees(kotlin.math.atan2(dx, -dy)))
+            val yaw = Math.toDegrees(kotlin.math.atan2(dx, -dy))
+            box(parent = layer, paint = outline, centre = positionOf(mid, up + 2.0), size = modelVector(26.0 * m, 4.0 * m, (len + 8.0) * m), yaw = yaw)
+            box(parent = layer, paint = arrowPaint, centre = positionOf(mid, up + 6.0), size = modelVector(16.0 * m, 4.0 * m, len * m), yaw = yaw)
             val ux = dx / len
             val uy = dy / len
             for (sgn in listOf(-1.0, 1.0)) {
-                val ang = Math.toRadians(sgn * 40.0)
+                val ang = Math.toRadians(sgn * 38.0)
                 val hx = -ux * kotlin.math.cos(ang) - uy * kotlin.math.sin(ang)
                 val hy = ux * kotlin.math.sin(ang) - uy * kotlin.math.cos(ang)
-                val tip = Pt(end.x + hx * 7.0, end.y + hy * 7.0)
-                box(parent = layer, paint = arrowPaint, centre = positionOf(tip, up), size = modelVector(7.0 * m, 4.0 * m, 16.0 * m), yaw = Math.toDegrees(kotlin.math.atan2(hx, -hy)))
+                val hyaw = Math.toDegrees(kotlin.math.atan2(hx, -hy))
+                val tipO = Pt(end.x + hx * 12.0, end.y + hy * 12.0)
+                box(parent = layer, paint = outline, centre = positionOf(tipO, up + 2.0), size = modelVector(16.0 * m, 4.0 * m, 30.0 * m), yaw = hyaw)
+                val tip = Pt(end.x + hx * 10.0, end.y + hy * 10.0)
+                box(parent = layer, paint = arrowPaint, centre = positionOf(tip, up + 6.0), size = modelVector(9.0 * m, 4.0 * m, 24.0 * m), yaw = hyaw)
             }
         }
         val tag = labelPlate(layer, "20 cm", true)
+        val midPt = Pt((from.x + to.x) / 2.0, (from.y + to.y) / 2.0)
         tag.editPose {
-            position = positionOf(Pt((start.x + end.x) / 2.0 + 10.0, (start.y + end.y) / 2.0 - 78.0), 110.0)
-            scaleVector = Vector3(1.1f, 0.8f, 1f)
+            // Beside the arrow midpoint, toward the entrance, clear of A3 IN.
+            position = positionOf(Pt(midPt.x - 4.0, midPt.y - 62.0), 70.0)
+            scaleVector = Vector3(1.0f, 0.8f, 1f)
         }
         slideLayer = layer
         placeLayer(content, layer)
@@ -1525,7 +1549,7 @@ private fun updateChairs(
         }
         val have = if (leg.blockedByTurn) (leg.tightestTurnCm ?: leg.gapCm) else leg.gapCm
         val need = if (leg.blockedByTurn) turnNeedCm else guestWidthCm
-        val tag = widePlate(layer, "Blocked · " + cm1(have) + " cm", "", true)
+        val tag = widePlate(layer, "B3 bend blocked", cm1(leg.gapCm) + " cm gap", true)
         // y grows away from the entrance, toward the back of the view. Put the label in front of the bend.
         val at = Pt(p.x + 150.0, p.y - 70.0)
         tag.editPose {
@@ -1627,13 +1651,13 @@ fun show(
                 // After the slide, keep A3 IN over the chair itself.
                 "A3" -> if (slid != 0.0) 48.0 else 16.0
                 // B3 IN sits left of B3, clear of A3 IN.
-                "B3" -> if (scene.chairs.firstOrNull { it.chair.id == "B3" }?.keptTucked == true) -88.0 else 0.0
+                "B3" -> if (scene.chairs.firstOrNull { it.chair.id == "B3" }?.keptTucked == true) 70.0 else 0.0
                 else -> 0.0
             }
             val lift = when {
                 id == "A2" -> 124.0
                 id == "A3" && slid != 0.0 -> 118.0
-                id == "B3" && scene.chairs.firstOrNull { it.chair.id == "B3" }?.keptTucked == true -> 118.0
+                id == "B3" && scene.chairs.firstOrNull { it.chair.id == "B3" }?.keptTucked == true -> 176.0
                 id.startsWith("B") -> 70.0
                 else -> 108.0
             }
