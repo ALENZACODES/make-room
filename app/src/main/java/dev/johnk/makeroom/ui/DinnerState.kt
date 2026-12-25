@@ -193,21 +193,22 @@ object DinnerState {
     var handTucked by mutableStateOf<Set<String>>(emptySet())
         private set
 
-    private val tuckHistory = mutableListOf<Pair<Set<String>, Boolean>>()
+    private val tuckHistory = dev.johnk.makeroom.core.TuckHistory()
 
     /** True when a tuck, a restore or showing the plan can be undone. */
     var canUndo by mutableStateOf(false)
         private set
 
     private fun rememberTuckState() {
-        tuckHistory.add(handTucked to showPlan)
-        if (tuckHistory.size > 40) tuckHistory.removeAt(0)
+        tuckHistory.remember(handTucked, showPlan)
         canUndo = true
     }
 
 /** Toggle a manual tuck for any chair in the current room. */
 fun toggleTucked(id: String) {
     if (room.chairs.none { it.id == id }) return
+    // The guest seat stays where it is, so tapping it changes nothing.
+    if (id == seatId) return
 
     rememberTuckState()
 
@@ -226,10 +227,10 @@ fun toggleTucked(id: String) {
 
     /** Puts the chairs and the plan back as they were before the last tuck, restore or plan change. */
     fun undoTuck() {
-        val last = tuckHistory.removeLastOrNull() ?: return
+        val last = tuckHistory.undo() ?: return
         handTucked = last.first
         showPlan = last.second && result?.best != null
-        canUndo = tuckHistory.isNotEmpty()
+        canUndo = tuckHistory.canUndo
     }
 
     private fun clearTuckHistory() {

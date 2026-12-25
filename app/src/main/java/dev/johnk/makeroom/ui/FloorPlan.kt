@@ -129,7 +129,7 @@ fun FloorPlan(
         blockedLeg?.pinch?.let { p ->
             val c = t.toScreen(p)
             drawCircle(Palette.red, radius = 16f, center = c, style = Stroke(width = 5f))
-            val text = cmText(blockedLeg.gapCm) + " cm here, " + cmText(guestWidthCm) + " cm needed"
+            val text = cmText(blockedLeg.gapCm) + " cm available · " + cmText(guestWidthCm) + " cm required · " + cmText(guestWidthCm - blockedLeg.gapCm) + " cm short"
             val layout = measurer.measure(text, TextStyle(color = Palette.red, fontSize = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold))
             val left = (c.x - layout.size.width / 2f).coerceIn(4f, size.width - layout.size.width - 4f)
             val top = c.y - 30f - layout.size.height

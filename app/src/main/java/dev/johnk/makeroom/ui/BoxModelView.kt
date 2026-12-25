@@ -974,8 +974,9 @@ private class RoomGeometry(
         if (it.pinch == null) {
             null
         } else {
-            "${formatMeasurement(it.gapCm)} cm here, " +
-                "${formatMeasurement(guestWidthCm)} cm needed"
+            "${formatMeasurement(it.gapCm)} cm available · " +
+                "${formatMeasurement(guestWidthCm)} cm required · " +
+                "${formatMeasurement(guestWidthCm - it.gapCm)} cm short"
         }
     }
 

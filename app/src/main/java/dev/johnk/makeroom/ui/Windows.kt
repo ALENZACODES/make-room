@@ -245,9 +245,11 @@ private fun ModelWindow() {
             if (!state.solving && issue?.pinch != null) {
                 BasicText(
                     text = cm1(issue.gapCm) +
-                        " cm here, " +
+                        " cm available · " +
                         cm1(guestWidthCm) +
-                        " cm needed",
+                        " cm required · " +
+                        cm1(guestWidthCm - issue.gapCm) +
+                        " cm short",
                     modifier = Modifier
                         .background(
                             Palette.white,
@@ -1055,6 +1057,20 @@ fun show(
 
     addClosePad(content)
 
+    // Keep every piece at the pose it was first tilted to, so an edit never turns the model.
+    for (piece in shown) {
+        val saved = tilted[piece] ?: continue
+        val pose = piece.components.get(TransformComponent::class.java) ?: continue
+        val a = Math.toRadians(50.0)
+        val c = Math.cos(a).toFloat()
+        val sn = Math.sin(a).toFloat()
+        val base = saved.first
+        val baseRot = saved.second
+        pose.position = Vector3(base.x, base.y * c - base.z * sn, base.y * sn + base.z * c)
+        pose.eulerAngles = EulerAngles(baseRot.pitch + modelAngle(50.0), baseRot.yaw, baseRot.roll)
+        piece.components.set(pose)
+    }
+
     lastScene = scene
     lastWidth = guestWidthCm
 }
@@ -1234,7 +1250,7 @@ private fun StatusStrip(scene: SceneSnapshot) {
         if (!scene.check.ok) {
             scene.blockedLeg()?.takeIf { it.pinch != null }?.let {
                 Text(
-                    "Tightest point: " + cm1(it.gapCm) + " cm here, " + cm1(state.guest.widthCm) + " cm needed.",
+                    cm1(it.gapCm) + " cm available · " + cm1(state.guest.widthCm) + " cm required · " + cm1(state.guest.widthCm - it.gapCm) + " cm short.",
                     color = Palette.red,
                     style = PicoTheme.typography.titleMedium,
                 )
@@ -1353,7 +1369,7 @@ fun RoomWindow(modifier: Modifier = Modifier) {
                     returnToSeat = state.returnToSeat,
                 )
                 if (state.introStep <= 2) {
-                    Box(Modifier.align(Alignment.BottomCenter).padding(12.dp).width(420.dp)) { Intro() }
+                    Box(Modifier.align(Alignment.TopStart).padding(12.dp).width(420.dp)) { Intro() }
                 }
                 if (viewMenu.value) {
                     Column(
@@ -1367,6 +1383,15 @@ fun RoomWindow(modifier: Modifier = Modifier) {
                         if (LIFE_SIZE_READY) {
                             ChoiceButton("Stand in the room", state.view == RoomView.LIFE_SIZE) { state.chooseView(RoomView.LIFE_SIZE); viewMenu.value = false }
                         }
+                    }
+                }
+                if (!legendOpen.value && state.view == RoomView.FLAT && panel.value == 0) {
+                    // Use the empty side of the flat map for the legend.
+                    Column(
+                        Modifier.align(Alignment.CenterStart).padding(8.dp).width(250.dp)
+                            .background(Palette.white, RoundedCornerShape(10.dp)).padding(10.dp),
+                    ) {
+                        Legend(state.view, scene, planShown = state.showPlan)
                     }
                 }
                 if (legendOpen.value) {
