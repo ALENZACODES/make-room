@@ -1464,6 +1464,7 @@ private fun updateChairs(
     }
 
 
+    private val baseScales = mutableMapOf<Entity, Vector3>()
     private var b3Leader: Entity? = null
     private var slideLayer: Entity? = null
     private var blockLayer: Entity? = null
@@ -1745,7 +1746,9 @@ fun show(
         // Why adds a section to the panel and shortens the model area. Pull the model back so the top labels stay in view.
         val fit = if (whyOpen) 0.80f else 1f
         pose.position = Vector3(pose.position.x * fit, pose.position.y * fit - (if (whyOpen) 0.02f else 0f), pose.position.z * fit)
-        pose.scaleVector = Vector3(fit, fit, fit)
+        // Scale each top-level piece about its own centre, from its saved size, so repeated draws do not shrink it.
+        val baseScale = baseScales.getOrPut(piece) { pose.scaleVector }
+        pose.scaleVector = if (fit != 1f) Vector3(baseScale.x * fit, baseScale.y * fit, baseScale.z * fit) else baseScale
         piece.components.set(pose)
     }
 
