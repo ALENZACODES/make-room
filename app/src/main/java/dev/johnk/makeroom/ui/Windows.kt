@@ -393,7 +393,7 @@ private fun ModelWindow() {
                             text = "Undo",
                             modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(10.dp)).background(Palette.white, RoundedCornerShape(10.dp)).clickable {
                                 state.undoTuck()
-                            }.padding(horizontal = 22.dp, vertical = 14.dp),
+                            }.padding(horizontal = 14.dp, vertical = 10.dp),
                             style = TextStyle(color = Palette.navy, fontSize = 44.sp, fontWeight = FontWeight.Bold),
                         )
                     }
