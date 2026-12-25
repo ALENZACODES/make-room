@@ -106,6 +106,7 @@ internal fun SpatialAppScope.registerModelWindow() {
 
             defaultVolumeBasePanelType =
                 VolumeBasePanelType.None
+
         },
     ) {
         ModelWindow()
@@ -128,6 +129,7 @@ private fun ModelWindow() {
     }
 
     val close: () -> Unit = {
+        android.util.Log.i("MakeRoomTap", "Volume close requested")
         navigator.closeWindowContainer()
     }
 
@@ -204,6 +206,12 @@ private fun ModelWindow() {
                                     TargetEntity.any(),
                                 ) { tap ->
                                     val hit = tap.targetEntity
+
+                                    android.util.Log.i(
+                                        "MakeRoomTap",
+                                        "Spatial tap hit=" + hit?.getName() +
+                                            " closePad=" + model.isClosePad(hit),
+                                    )
 
                                     if (model.isClosePad(hit)) {
                                         close()
@@ -477,9 +485,10 @@ private fun addClosePad(
     pad.setName("make-room-close")
 
     pad.editPose {
+        // Below the button row, so the pad does not cover the chair buttons.
         position = Vector3(
             0f,
-            -0.246f,
+            -0.330f,
             0.245f,
         )
 
@@ -780,7 +789,7 @@ private fun syncChairHitEntity(
         shown.remove(old)
 
         content.removeEntity(old)
-        old.destroy(true)
+        old.destroy(false)
     }
 
     node.hitEntity = null
@@ -966,7 +975,7 @@ private fun updateChairs(
                 parent.removeChild(old)
             }
             tilted.remove(old)
-            old.destroy(true)
+            old.destroy(false)
         }
 
         val layer = Entity()
@@ -1091,7 +1100,7 @@ fun clear() {
         }
 
         runCatching {
-            piece.destroy(true)
+            piece.destroy(false)
         }
     }
 
@@ -1104,7 +1113,7 @@ fun clear() {
         }
 
         runCatching {
-            pad.destroy(true)
+            pad.destroy(false)
         }
     }
 
@@ -1112,7 +1121,7 @@ fun clear() {
 
     root?.let { staging ->
         runCatching {
-            staging.destroy(true)
+            staging.destroy(false)
         }
     }
 
@@ -1250,6 +1259,14 @@ fun RoomWindow(modifier: Modifier = Modifier) {
     // The Timeline and the Move Sheet open as a column beside the room, so the room stays visible.
     val panel = remember { mutableStateOf(0) }
     var volumeOpen by remember { mutableStateOf(false) }
+    var roomMinimized by remember { mutableStateOf(false) }
+    LaunchedEffect(modelWindowMounted) {
+        if (!modelWindowMounted && roomMinimized) {
+            navigator.openWindowContainer("RoomWindow")
+            roomMinimized = false
+            volumeOpen = false
+        }
+    }
     val volumeFailed = remember { mutableStateOf(false) }
     val legendOpen = remember { mutableStateOf(false) }
     val viewMenu = remember { mutableStateOf(false) }
@@ -1294,6 +1311,9 @@ fun RoomWindow(modifier: Modifier = Modifier) {
                     } else {
                         navigator.openWindowContainer(MODEL_WINDOW)
                         volumeOpen = true
+                        // Step the Room panel aside so the model is in front and receives taps.
+                        navigator.closeWindowContainer("RoomWindow")
+                        roomMinimized = true
                     }
                 } catch (_: Exception) {
                     volumeFailed.value = true
