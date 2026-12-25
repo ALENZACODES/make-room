@@ -1462,7 +1462,7 @@ private fun updateChairs(
         }
         val tag = labelPlate(layer, "20 cm", true)
         tag.editPose {
-            position = positionOf(Pt((start.x + end.x) / 2.0, (start.y + end.y) / 2.0 - 34.0), 110.0)
+            position = positionOf(Pt((start.x + end.x) / 2.0 + 10.0, (start.y + end.y) / 2.0 - 78.0), 110.0)
             scaleVector = Vector3(1.1f, 0.8f, 1f)
         }
         slideLayer = layer
@@ -1583,12 +1583,14 @@ fun show(
         for ((id, node) in chairs) {
             val dx = when (id) {
                 // After the slide, keep A3 IN over the chair itself, left of the route.
-                "A3" -> if (slid != 0.0) -14.0 else 16.0
+                "A3" -> if (slid != 0.0) 22.0 else 16.0
+                // B3 IN is wider than B3, so step it right, clear of B2.
+                "B3" -> if (scene.chairs.firstOrNull { it.chair.id == "B3" }?.keptTucked == true) 34.0 else 0.0
                 else -> 0.0
             }
             val lift = when {
                 id == "A2" -> 124.0
-                id == "A3" && slid != 0.0 -> 136.0
+                id == "A3" && slid != 0.0 -> 138.0
                 id.startsWith("B") -> 70.0
                 else -> 108.0
             }
