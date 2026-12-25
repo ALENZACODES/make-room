@@ -18,6 +18,10 @@ data class RouteResult(
     val gapCm: Double = 0.0,
     /** True when a path exists but a turn on it does not have the guest's turning space. */
     val blockedByTurn: Boolean = false,
+    /** False when no spot within 150 cm of the door has the guest's turning space. Reported only; it does not block the route. */
+    val turnAtDoorFits: Boolean = true,
+    /** False when no spot within 150 cm of the seat stop has the guest's turning space. Reported only. */
+    val turnAtSeatFits: Boolean = true,
 )
 
 /**
@@ -55,6 +59,10 @@ class FloorGrid(private val room: Room, private val guest: GuestProfile, val cel
         const val HEADING_SPAN_CM = 20.0
         const val TURN_ANGLE_DEG = 30.0
         const val END_MARGIN_CM = 150.0
+        /** How far a grid step may sit off the straightened line, in centimetres. */
+        const val SIMPLIFY_TOLERANCE_CM = 8.0
+        /** How far from a smoothed corner the matching grid-path cell may be, in centimetres. */
+        const val TURN_MATCH_CM = 30.0
     }
 
     fun isFree(p: Pt) = !blocked[cellOf(p)]
@@ -107,19 +115,91 @@ class FloorGrid(private val room: Room, private val guest: GuestProfile, val cel
             cur = prev[cur]
         }
         cells.reverse()
-        val turns = countTurns(cells)
         var minClear = Double.POSITIVE_INFINITY
         for (i in cells) minClear = minOf(minClear, clearance[i])
-        if (turns > 0 && !turnsFit(cells)) {
-            val tight = tightestTurn(cells)
+        // Smooth the staircase of grid steps into straight stretches, then count turns on that.
+        val smooth = simplify(cells)
+        // Turns are counted and checked on the smoothed path, so only real turns count.
+        val turns = countTurns(smooth)
+        val checked = smooth.map { widestGridCellNear(it, cells) }
+        val doorFits = turnFitsNear(cells.first())
+        val seatFits = turnFitsNear(cells.last())
+        if (turns > 0 && !turnsFit(checked)) {
+            val tight = tightestTurn(checked)
             return RouteResult(
-                false, cells.map { centre(it % cols, it / cols) }, dist[goal], minClear, turns,
+                false, smooth.map { centre(it % cols, it / cols) }, dist[goal], minClear, turns,
                 pinch = tight?.let { centre(it % cols, it / cols) },
                 gapCm = tight?.let { 2 * clearance[it] } ?: 0.0,
                 blockedByTurn = true,
+                turnAtDoorFits = doorFits,
+                turnAtSeatFits = seatFits,
             )
         }
-        return RouteResult(true, cells.map { centre(it % cols, it / cols) }, dist[goal], minClear, turns)
+        return RouteResult(
+            true, smooth.map { centre(it % cols, it / cols) }, dist[goal], minClear, turns,
+            turnAtDoorFits = doorFits, turnAtSeatFits = seatFits,
+        )
+    }
+
+    /**
+     * Removes extra grid steps. First the staircase is straightened with Douglas-Peucker, which keeps
+     * the corners where the grid path turns instead of cutting them toward the walls. Then each
+     * result keeps the grid path's shape, so a corner is not pulled toward a wall.
+     */
+    private fun simplify(cells: List<Int>, freeOnly: Boolean = true): List<Int> {
+        if (cells.size < 3) return cells
+        val keep = BooleanArray(cells.size)
+        keep[0] = true
+        keep[cells.lastIndex] = true
+        douglasPeucker(cells, 0, cells.lastIndex, keep)
+        return cells.filterIndexed { i, _ -> keep[i] }
+    }
+
+    private fun douglasPeucker(cells: List<Int>, a: Int, b: Int, keep: BooleanArray) {
+        if (b <= a + 1) return
+        val pa = centre(cells[a] % cols, cells[a] / cols)
+        val pb = centre(cells[b] % cols, cells[b] / cols)
+        var worst = -1
+        var worstD = SIMPLIFY_TOLERANCE_CM
+        for (k in a + 1 until b) {
+            val d = distanceToSegment(centre(cells[k] % cols, cells[k] / cols), pa, pb)
+            if (d > worstD) { worstD = d; worst = k }
+        }
+        if (worst < 0) return
+        keep[worst] = true
+        douglasPeucker(cells, a, worst, keep)
+        douglasPeucker(cells, worst, b, keep)
+    }
+
+    /** True when every cell the straight line from [a] to [b] passes through is free for the guest. */
+    private fun lineFree(a: Int, b: Int, freeOnly: Boolean = true): Boolean {
+        val pa = centre(a % cols, a / cols)
+        val pb = centre(b % cols, b / cols)
+        val len = hypot(pb.x - pa.x, pb.y - pa.y)
+        val steps = max(1, ceil(len / (cellCm / 2)).toInt())
+        for (k in 0..steps) {
+            val t = k.toDouble() / steps
+            val p = Pt(pa.x + (pb.x - pa.x) * t, pa.y + (pb.y - pa.y) * t)
+            if (freeOnly && !isFree(p)) return false
+            if (!freeOnly && clearanceAt(p) < cellCm) return false
+        }
+        return true
+    }
+
+    /** True when some cell within [END_MARGIN_CM] of [cell] has the guest's turning space. */
+    private fun turnFitsNear(cell: Int): Boolean {
+        val need = guest.turningDiameterCm / 2 - cellCm / 2
+        val c0 = centre(cell % cols, cell / cols)
+        val reach = (END_MARGIN_CM / cellCm).toInt()
+        for (r in max(0, cell / cols - reach)..minOf(rows - 1, cell / cols + reach)) {
+            for (c in max(0, cell % cols - reach)..minOf(cols - 1, cell % cols + reach)) {
+                val i = r * cols + c
+                if (blocked[i]) continue
+                val p = centre(c, r)
+                if (hypot(p.x - c0.x, p.y - c0.y) <= END_MARGIN_CM && clearance[i] >= need) return true
+            }
+        }
+        return false
     }
 
     private fun neighbours(u: Int): List<Int> {
@@ -180,14 +260,14 @@ class FloorGrid(private val room: Room, private val guest: GuestProfile, val cel
             if (clearance[n] > clearance[p] + 1e-6 && clearance[n] < margin) p = n
         }
         return RouteResult(
-            false, cells.map { centre(it % cols, it / cols) }, dist[goal], clearance[p], 0,
+            false, simplify(cells, freeOnly = false).map { centre(it % cols, it / cols) }, dist[goal], clearance[p], 0,
             pinch = centre(p % cols, p / cols), gapCm = 2 * clearance[p],
         )
     }
 
     private fun tightestTurn(cells: List<Int>): Int? {
         val need = guest.turningDiameterCm / 2
-        return turnPoints(cells).filter { clearance[cells[it]] < need - cellCm / 2 }.minByOrNull { clearance[cells[it]] }?.let { cells[it] }
+        return turnPoints(cells).filter { bestClearanceNear(cells[it]) < need - cellCm / 2 }.minByOrNull { bestClearanceNear(cells[it]) }?.let { cells[it] }
     }
 
     /**
@@ -244,10 +324,33 @@ class FloorGrid(private val room: Room, private val guest: GuestProfile, val cel
 
     private fun countTurns(cells: List<Int>): Int = turnPoints(cells).size
 
-    /** At each real turn, the guest needs turning space: free radius of half the turning diameter. */
+    /**
+     * The grid path rounds a corner over several cells, and the turning check reads the space where
+     * the direction changes. On the smoothed path the same corner is one sharp point, which can sit a
+     * cell or two closer to the wall. So each smoothed turn is checked at the widest grid-path cell
+     * within [TURN_MATCH_CM] of it.
+     */
+    private fun widestGridCellNear(turn: Int, grid: List<Int>): Int {
+        val p = centre(turn % cols, turn / cols)
+        var best = turn
+        for (g in grid) {
+            val q = centre(g % cols, g / cols)
+            if (hypot(q.x - p.x, q.y - p.y) <= TURN_MATCH_CM && clearance[g] > clearance[best]) best = g
+        }
+        return best
+    }
+
+    /** At each real turn, the guest needs turning space: free radius of half the turning diameter.
+     *  The space at a turn is the best free radius within one grid step of it. */
     private fun turnsFit(cells: List<Int>): Boolean {
         val need = guest.turningDiameterCm / 2
-        return turnPoints(cells).all { clearance[cells[it]] >= need - cellCm / 2 }
+        return turnPoints(cells).all { bestClearanceNear(cells[it]) >= need - cellCm / 2 }
+    }
+
+    private fun bestClearanceNear(cell: Int): Double {
+        var best = clearance[cell]
+        for (n in neighbours(cell)) best = max(best, clearance[n])
+        return best
     }
 }
 
