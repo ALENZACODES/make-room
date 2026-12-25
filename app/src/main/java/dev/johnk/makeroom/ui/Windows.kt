@@ -86,7 +86,7 @@ private const val MODEL_SCALE = 0.1615
 private const val METRES_PER_CM = MODEL_SCALE / 100.0
 
 // Pitch of the tabletop view, in degrees from flat.
-private const val VIEW_PITCH = 62.0
+private const val VIEW_PITCH = 42.0
 
 // Change this only if the device expects radians.
 private const val USE_DEGREES = true
@@ -278,6 +278,7 @@ private fun ModelWindow() {
                 }
             }
 
+            Spacer(modifier = Modifier.height(28.dp))
             val issue = scene.blockedLeg()
             val best = state.result?.best
             val moves = best?.peopleAsked ?: 0
@@ -658,8 +659,8 @@ private fun addClosePad(
     pad.editPose {
         // To the right of the button row, so the pad does not cover the chair buttons.
         position = Vector3(
-            0.38f,
-            -0.16f,
+            0.44f,
+            -0.25f,
             0.22f,
         )
 
@@ -1178,7 +1179,7 @@ private fun updateChairs(
             if (placement.keptTucked) continue
             step += 1
             val far = target.y > room.depthCm / 2.0
-            val up = if (far) 40.0 else ghostUp
+            val up = ghostUp
             // Keep each ghost on its own tucked position, so the A3 and B3 ghosts do not overlap.
             val shownAt = target
             box(
@@ -1245,9 +1246,9 @@ private fun updateChairs(
             // just above that ghost, and shift it toward the middle of the floor
             // so the volume edge does not cut it off.
             // Sit each badge just in front of its ghost and lower, so the top of the volume does not cut it off.
-            val badgeAt = Pt(shownAt.x + (if (step == 2) 34.0 else -34.0), shownAt.y - 36.0)
+            val badgeAt = Pt(shownAt.x + (if (step == 2) 40.0 else -40.0), shownAt.y - (if (far) -8.0 else 46.0))
             tag.editPose {
-                position = positionOf(badgeAt, 42.0)
+                position = positionOf(badgeAt, if (far) 104.0 else 78.0)
                 scaleVector = Vector3(0.81f, 0.81f, 0.81f)
             }
         }
@@ -1421,7 +1422,7 @@ fun show(
         val sn = Math.sin(a).toFloat()
         val base = saved.first
         val baseRot = saved.second
-        val lift = if (piece.getName() == "make-room-close" || piece.getParent()?.getName() == "make-room-close") 0f else 0.10f
+        val lift = if (piece.getName() == "make-room-close" || piece.getParent()?.getName() == "make-room-close") 0f else 0.02f
         pose.position = Vector3(base.x, base.y * c - base.z * sn + lift, base.y * sn + base.z * c)
         pose.eulerAngles = EulerAngles(baseRot.pitch + modelAngle(VIEW_PITCH), baseRot.yaw, baseRot.roll)
         piece.components.set(pose)
@@ -1456,7 +1457,7 @@ fun show(
         val a = Math.toRadians(VIEW_PITCH)
         val c = Math.cos(a).toFloat()
         val sn = Math.sin(a).toFloat()
-        val lift = if (piece.getName() == "make-room-close") 0f else 0.10f
+        val lift = if (piece.getName() == "make-room-close") 0f else 0.02f
         pose.position = Vector3(
             base.x,
             base.y * c - base.z * sn + lift,
