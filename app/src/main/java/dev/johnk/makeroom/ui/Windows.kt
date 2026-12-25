@@ -1463,12 +1463,12 @@ private fun updateChairs(
         val r = Math.toRadians(a3.chair.facingDeg)
         val side = Pt(kotlin.math.cos(r), kotlin.math.sin(r))
         val from = a3.centre
-        val to = Pt(from.x + side.x * 20.0, from.y + side.y * 20.0)
+        val to = Pt(from.x + side.x * 20.0, from.y + side.y * 20.0 - 55.0)
         val ghost = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
             setBaseColor(Color4.fromSRGBHex("#011F5B"))
-            setOpacity(0.72f)
+            setOpacity(0.92f)
         }
-        val up = 150.0
+        val up = 190.0
         box(parent = layer, paint = ghost, centre = positionOf(to, up), size = modelVector(46.0 * m, 8.0 * m, 44.0 * m), yaw = 0.0)
         val edgePaint = solid("#011F5B")
         for ((ox, oz, sx, sz) in listOf(
@@ -1481,14 +1481,14 @@ private fun updateChairs(
             box(parent = layer, paint = edgePaint, centre = Vector3(c.x + (ox * m).toFloat(), c.y, c.z + (oz * m).toFloat()), size = modelVector(sx * m, 3.0 * m, sz * m), yaw = 0.0)
         }
         // Arrow from the chair to the destination, drawn in front of the chair so it is not hidden.
-        val start = Pt(from.x, from.y - 40.0)
-        val end = Pt(to.x, to.y - 40.0)
+        val start = Pt(from.x, from.y - 70.0)
+        val end = Pt(to.x, to.y - 10.0)
         val dx = end.x - start.x
         val dy = end.y - start.y
         val len = kotlin.math.hypot(dx, dy)
         if (len > 1.0) {
             val mid = Pt((start.x + end.x) / 2.0, (start.y + end.y) / 2.0)
-            box(parent = layer, paint = edgePaint, centre = positionOf(mid, up), size = modelVector(12.0 * m, 6.0 * m, len * m), yaw = Math.toDegrees(kotlin.math.atan2(dx, -dy)))
+            box(parent = layer, paint = edgePaint, centre = positionOf(mid, up), size = modelVector(16.0 * m, 8.0 * m, len * m), yaw = Math.toDegrees(kotlin.math.atan2(dx, -dy)))
             val ux = dx / len
             val uy = dy / len
             for (sgn in listOf(-1.0, 1.0)) {
@@ -1527,8 +1527,9 @@ private fun updateChairs(
         }
         val have = if (leg.blockedByTurn) (leg.tightestTurnCm ?: leg.gapCm) else leg.gapCm
         val need = if (leg.blockedByTurn) turnNeedCm else guestWidthCm
-        val tag = widePlate(layer, "Blocked · " + cm1(have) + " cm", "needs " + cm1(need) + " cm", true)
-        val at = Pt(p.x - 150.0, p.y + 90.0)
+        val tag = widePlate(layer, "Blocked · " + cm1(have) + " cm", "", true)
+        // y grows away from the entrance, toward the back of the view. Put the label in front of the bend.
+        val at = Pt(p.x - 40.0, p.y - 160.0)
         tag.editPose {
             position = positionOf(at, 80.0)
             scaleVector = Vector3(0.85f, 0.85f, 0.85f)
