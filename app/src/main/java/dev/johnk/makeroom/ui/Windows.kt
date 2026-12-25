@@ -751,15 +751,16 @@ private fun PlanButton(label: String, selected: Boolean, onClick: () -> Unit) {
 
 /** A choice button that is filled when it is the current choice. The label stays on one line. */
 @Composable
-private fun ChoiceButton(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun ChoiceButton(label: String, selected: Boolean, compact: Boolean = false, onClick: () -> Unit) {
+    val pad = PaddingValues(horizontal = if (compact) 2.dp else 10.dp, vertical = 6.dp)
     if (selected) {
         Button(
             onClick = onClick,
             colors = ButtonDefaults.buttonColors(Palette.navy, Palette.white),
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+            contentPadding = pad,
         ) { Text(label, maxLines = 1, softWrap = false) }
     } else {
-        Button(onClick = onClick, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) { Text(label, maxLines = 1, softWrap = false) }
+        Button(onClick = onClick, contentPadding = pad) { Text(label, maxLines = 1, softWrap = false) }
     }
 }
 
@@ -813,6 +814,11 @@ private fun StatusStrip(scene: SceneSnapshot) {
             style = PicoTheme.typography.titleMedium,
             color = if (scene.check.ok) Palette.navy else Palette.red,
         )
+        if (scene.check.ok) {
+            turningWarning(scene.check, state.guest.turningDiameterCm)?.let {
+                Text(it, color = Palette.red, style = PicoTheme.typography.titleMedium)
+            }
+        }
         if (!scene.check.ok) {
             scene.blockedLeg()?.takeIf { it.pinch != null }?.let {
                 Text(
@@ -872,7 +878,7 @@ fun RoomWindow(modifier: Modifier = Modifier) {
                 }
                 ChoiceButton(m.label + word, m == state.moment) { state.chooseMoment(m) }
             }
-            PlanButton(if (state.showPlan) "Showing the plan" else "Show the plan", state.showPlan) { state.notePlanChange(); state.setPlanShown(!state.showPlan) }
+            PlanButton(if (state.showPlan && state.handTucked.isEmpty()) "Showing the plan" else "Show the plan", state.showPlan && state.handTucked.isEmpty()) { state.notePlanChange(); state.setPlanShown(!state.showPlan) }
         }
         Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -920,6 +926,8 @@ fun RoomWindow(modifier: Modifier = Modifier) {
                     yawDeg = 35.0,
                     pitchDeg = 35.0,
                     doorWidthCm = 90.0,
+                    showControls = !viewMenu.value,
+                    returnToSeat = state.returnToSeat,
                 )
                 if (state.introStep <= 2) {
                     Box(Modifier.align(Alignment.BottomCenter).padding(12.dp).width(420.dp)) { Intro() }
@@ -950,7 +958,8 @@ fun RoomWindow(modifier: Modifier = Modifier) {
             }
             if (panel.value != 0) {
                 Spacer(Modifier.width(10.dp))
-                Box(Modifier.width(if (panel.value == 2) 420.dp else 440.dp).fillMaxHeight()) {
+                // Keep the room at 60% or more of the width beside a side panel.
+                Box(Modifier.fillMaxWidth(0.36f).fillMaxHeight()) {
                     if (panel.value == 1) TimelineWindow() else MoveSheetWindow()
                 }
             }
@@ -965,16 +974,19 @@ private fun momentStatus(
     handChanged: Boolean = false,
     needCm: Double = 0.0,
 ): String {
-    val layout = if (withPlan) "With the plan" else if (handChanged) "Your changes" else "As it is"
+    val layout = if (handChanged) "Your changes" else if (withPlan) "Recommended plan" else "As it is"
     if (!check.ok) return layout + " · Route blocked"
-    val parts = mutableListOf(layout, "Route open")
-    if (needCm > 0.0) {
-        val door = minOf(check.toSeat.doorTurnCm, check.backToDoor.doorTurnCm)
-        val seat = minOf(check.toSeat.seatTurnCm, check.backToDoor.seatTurnCm)
-        if (door < needCm - 0.05) parts.add("Door turn " + cm1(needCm - door) + " cm short")
-        if (seat < needCm - 0.05) parts.add("Seat turn " + cm1(needCm - seat) + " cm short")
-    }
-    return parts.joinToString(" · ")
+    return layout + " · Route open"
+}
+
+/** The turning shortfall, shown as a warning under the status line. */
+private fun turningWarning(check: dev.johnk.makeroom.core.MomentCheck, needCm: Double): String? {
+    val parts = mutableListOf<String>()
+    val door = minOf(check.toSeat.doorTurnCm, check.backToDoor.doorTurnCm)
+    val seat = minOf(check.toSeat.seatTurnCm, check.backToDoor.seatTurnCm)
+    if (door < needCm - 0.05) parts.add("Door turn " + cm1(needCm - door) + " cm short")
+    if (seat < needCm - 0.05) parts.add("Seat turn " + cm1(needCm - seat) + " cm short")
+    return if (parts.isEmpty()) null else "Warning: " + parts.joinToString(" · ")
 }
 
 /** Turning space at the door and at the seat, with the free diameter and the diameter needed. */
@@ -1056,10 +1068,13 @@ fun TimelineWindow(modifier: Modifier = Modifier) {
             moments.forEach { m -> Body(m.label) }
         }
         Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            moments.forEach { m ->
-                Box(Modifier.weight(1f)) {
-                    ChoiceButton(m.label, m == state.moment) { state.chooseMoment(m) }
+        // Two rows of two, so each moment name fits in the narrow side column.
+        moments.chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                pair.forEach { m ->
+                    Box(Modifier.weight(1f)) {
+                        ChoiceButton(m.label, m == state.moment) { state.chooseMoment(m) }
+                    }
                 }
             }
         }
@@ -1069,7 +1084,14 @@ fun TimelineWindow(modifier: Modifier = Modifier) {
             ActionButton("Next") { state.stepMoment(1) }
         }
         Spacer(Modifier.height(12.dp))
-        Body(momentNote(state.moment))
+        Body(momentNote(state.moment, state.returnToSeat))
+        if (state.moment == Moment.RETURN) {
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ChoiceButton("Door to seat", state.returnToSeat) { state.chooseReturnDirection(true) }
+                ChoiceButton("Seat to door", !state.returnToSeat) { state.chooseReturnDirection(false) }
+            }
+        }
         Spacer(Modifier.height(12.dp))
 
         val result = state.result
@@ -1105,9 +1127,9 @@ private fun StatusChip(status: String) {
     val (bg, fg, mark) = when (status) {
         "open" -> Triple(Palette.tucked, Palette.white, "\u2713 open")
         "blocked" -> Triple(Palette.red, Palette.white, "\u2715 blocked")
-        else -> Triple(Palette.floor, Palette.navy, status)
+        else -> Triple(Palette.floor, Palette.navy, status.replace(", ", "\n"))
     }
-    Text(mark, color = fg, modifier = Modifier.background(bg, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 2.dp), style = PicoTheme.typography.titleMedium)
+    Text(mark, color = fg, maxLines = 2, modifier = Modifier.background(bg, RoundedCornerShape(8.dp)).padding(horizontal = 3.dp, vertical = 2.dp), style = PicoTheme.typography.bodySmall)
 }
 
 @Composable
@@ -1117,8 +1139,8 @@ private fun StatusRow(a: String, b: String, c: String, current: Boolean, header:
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (header) {
-            Text(a, Modifier.width(104.dp), style = PicoTheme.typography.titleMedium)
-            Text(b, Modifier.width(112.dp), style = PicoTheme.typography.titleMedium)
+            Text(a, Modifier.weight(1.1f), style = PicoTheme.typography.titleMedium)
+            Text(b, Modifier.weight(1f), style = PicoTheme.typography.titleMedium)
             Text(c, Modifier.weight(1f), style = PicoTheme.typography.titleMedium)
         } else {
             Body((if (current) "\u25B6 " else "") + a, Modifier.width(104.dp))
@@ -1128,12 +1150,13 @@ private fun StatusRow(a: String, b: String, c: String, current: Boolean, header:
     }
 }
 
-private fun momentNote(m: Moment): String =
+private fun momentNote(m: Moment, returnToSeat: Boolean = false): String =
     when (m) {
         Moment.ARRIVAL -> "Arrival: guests come in and the chairs are still tucked in."
         Moment.SEATED -> "Seated: everyone is at the table with chairs tucked in."
         Moment.MID_MEAL -> "Mid-meal: occupied chairs are pulled out from the table."
-        Moment.RETURN -> "Return: the guest comes back to the same seat, with chairs still pulled out."
+        Moment.RETURN -> if (returnToSeat) "Return, door to seat: the guest comes back to the same seat, with chairs still pulled out."
+            else "Return, seat to door: the guest leaves the seat for the door, with chairs still pulled out."
     }
 
 /** Move Sheet window: the chosen plan as a short list, with before and after counts, and the guest size. */

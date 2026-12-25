@@ -209,6 +209,13 @@ fun moveSheetSummary(result: DinnerResult): List<String> {
     best.changes.filterIsInstance<ChairChange.Shift>().forEach { out.add(MoveSheetText.line(it) + ".") }
     val open = best.checks.count { it.ok }
     out.add(open.toString() + " of " + best.checks.size + " moments open.")
+    val fewest = best.peopleAsked
+    if (fewest > 0 && result.ranked.none { it.peopleAsked < fewest }) {
+        out.add(
+            if (fewest == 1) "No plan that asks nobody opens every moment."
+            else "No plan that asks fewer than " + fewest + " people opens every moment."
+        )
+    }
     if (turningTight(best)) out.add("Turning space remains limited.")
     out.add(result.plansTried.toString() + " plans evaluated.")
     return out

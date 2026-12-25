@@ -144,6 +144,8 @@ fun BoxModelView(
     yawDeg: Double = 35.0,
     pitchDeg: Double = 35.0,
     doorWidthCm: Double = 100.0,
+    showControls: Boolean = true,
+    returnToSeat: Boolean = false,
 ) {
     val density = LocalDensity.current
     val dpPx = density.density
@@ -200,13 +202,15 @@ fun BoxModelView(
         room,
         scene,
         guestWidthCm,
-        doorWidthCm
+        doorWidthCm,
+        returnToSeat
     ) {
         RoomGeometry(
             room = room,
             scene = scene,
             guestWidthCm = guestWidthCm,
-            doorWidthCm = doorWidthCm
+            doorWidthCm = doorWidthCm,
+            returnToSeat = returnToSeat
         )
     }
 
@@ -221,7 +225,8 @@ fun BoxModelView(
         flatAmount,
         standAmount,
         dpPx,
-        spPx
+        spPx,
+        returnToSeat
     ) {
         if (viewport.width <= 0 || viewport.height <= 0) {
             null
@@ -242,7 +247,8 @@ fun BoxModelView(
                 world = world,
                 camera = camera,
                 density = dpPx,
-                sp = spPx
+                sp = spPx,
+                returnToSeat = returnToSeat
             )
         }
     }
@@ -303,7 +309,7 @@ fun BoxModelView(
             frame?.draw(drawContext.canvas.nativeCanvas)
         }
 
-        if (mode == RoomViewMode.MODEL) {
+        if (mode == RoomViewMode.MODEL && showControls) {
             Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -946,7 +952,8 @@ private class RoomGeometry(
     val room: Room,
     val scene: SceneSnapshot,
     private val guestWidthCm: Double,
-    doorWidthCm: Double
+    doorWidthCm: Double,
+    val returnToSeat: Boolean = false
 ) {
     val layers = ArrayList<FloorLayer>()
     val seats = ArrayList<SeatAnchor>()
@@ -1458,8 +1465,9 @@ private class RoomGeometry(
                     val side = dir.left()
                     var d = since
                     while (d < len) {
-                        val tip = a + dir * d
-                        val base = tip - dir * 16.0
+                        // Seat to door: arrows point to the door. Door to seat: they point to the seat.
+                        val tip = if (returnToSeat) a + dir * (d - 16.0) else a + dir * d
+                        val base = if (returnToSeat) tip + dir * 16.0 else tip - dir * 16.0
                         arrow.add(listOf(tip, base + side * 8.0, base - side * 8.0))
                         d += 90.0
                     }
@@ -1795,6 +1803,7 @@ private class RoomCamera(
     private val standing =
         standAmount.coerceIn(0.0, 1.0)
 
+    val isFlat: Boolean get() = flat > 0.5
     private val flat =
         flatAmount.coerceIn(0.0, 1.0 - standing)
 
@@ -1933,8 +1942,10 @@ private class RoomCamera(
 
         orthographicDepth = distance * flat
 
+        // The flat map grows too, but only until the room fills the height, so nothing is cut off.
+        val flatZoom = 1.0 + (zoom - 1.0) * 0.22
         val modelFocal = baseFocal *
-            (1.0 + (zoom - 1.0) * orbit)
+            (1.0 + (zoom - 1.0) * orbit + (flatZoom - 1.0) * flat)
 
         // A floor-biased doorway framing keeps the threshold
         // visible without changing the 15-degree eye pitch.
@@ -2118,7 +2129,8 @@ private class RenderedRoom(
     private val world: RoomGeometry,
     private val camera: RoomCamera,
     private val density: Float,
-    private val sp: Float
+    private val sp: Float,
+    private val returnToSeat: Boolean = false
 ) {
     private val width = camera.width.toFloat()
     private val height = camera.height.toFloat()
@@ -2296,17 +2308,12 @@ private class RenderedRoom(
     fun seatAt(
         position: Offset
     ): String? {
-        if (
-            pinchLabel?.bounds?.contains(
-                position.x,
-                position.y
-            ) == true
-        ) return null
-
+        // A chair label under the measurement callout still counts as that chair.
         for (i in labels.lastIndex downTo 0) {
             val label = labels[i]
 
             if (
+                label.seatId != null &&
                 label.bounds.contains(
                     position.x,
                     position.y
@@ -2316,7 +2323,19 @@ private class RenderedRoom(
             }
         }
 
-        return visibleSeatAt(position)
+        visibleSeatAt(position)?.let { return it }
+
+        // On the flat map, a tap near a chair centre picks that chair, even where the
+        // blocked area or the callout is drawn over it.
+        if (camera.isFlat) {
+            val centres = HashMap<String, Pair<Double, Double>>()
+            for (st in world.seats) {
+                camera.project(st.seat)?.let { centres[st.id] = it.x.toDouble() to it.y.toDouble() }
+            }
+            dev.johnk.makeroom.core.chairNearCentre(position.x.toDouble(), position.y.toDouble(), centres)?.let { return it }
+        }
+
+        return null
     }
 
     private fun withinPanel(
@@ -2455,7 +2474,7 @@ private class RenderedRoom(
     /** "Door" label just outside the entrance wall, on the flat map and the 3D model. */
     private fun createDoorLabel() {
         val anchor = camera.project(Vec(world.doorCentreX, -34.0)) ?: return
-        if (anchor.x < 0f || anchor.x > width || anchor.y < 0f || anchor.y > height) return
+        if (anchor.x < 0f || anchor.x > width || anchor.y < 0f) return
         paint.textSize = 15f * sp
         val text = "Door"
         val w = paint.measureText(text) + 14f * density
@@ -2463,14 +2482,19 @@ private class RenderedRoom(
         val cx = anchor.x.coerceIn(w / 2f + 2f, width - w / 2f - 2f)
         val cy = anchor.y.coerceIn(h / 2f + 2f, height - h / 2f - 2f)
         var bounds = RectF(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f)
-        // The measurement callout can land under the doorway on the flat map. Move "Door" beside it.
-        pinchLabel?.bounds?.let { call ->
-            if (RectF.intersects(bounds, call)) {
-                val shift = call.right + 8f * density + w / 2f - cx
-                val nx = (cx + shift).coerceAtMost(width - w / 2f - 2f)
-                bounds = RectF(nx - w / 2f, cy - h / 2f, nx + w / 2f, cy + h / 2f)
-            }
-        }
+        // The measurement callout can land under the doorway on the flat map. Keep "Door" clear of it
+        // and of the chair labels, in every state, including after Undo.
+        fun box(r: RectF) = dev.johnk.makeroom.core.LabelBox(r.left.toDouble(), r.top.toDouble(), r.right.toDouble(), r.bottom.toDouble())
+        val placed = dev.johnk.makeroom.core.placeDoorLabel(
+            box(bounds),
+            pinchLabel?.bounds?.let { box(it) },
+            labels.map { box(it.bounds) },
+            width.toDouble(),
+            height.toDouble(),
+            (8f * density).toDouble()
+        )
+        bounds = RectF(placed.left.toFloat(), placed.top.toFloat(), placed.right.toFloat(), placed.bottom.toFloat())
+        if (pinchLabel != null && RectF.intersects(bounds, pinchLabel.bounds)) return
         if (labels.any { RectF.intersects(bounds, it.bounds) }) return
         labels.add(
             ScreenLabel(

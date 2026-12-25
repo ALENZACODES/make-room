@@ -33,7 +33,14 @@ object DinnerState {
     var seatId by mutableStateOf("B2")
         private set
     var moment by mutableStateOf(Moment.MID_MEAL)
+
+    /** On Return: false shows the way from the seat to the door, true the way from the door to the seat. */
+    var returnToSeat by mutableStateOf(false)
         private set
+
+    fun chooseReturnDirection(toSeat: Boolean) {
+        returnToSeat = toSeat
+    }
     /** False shows the dinner as it is; true shows it with the chosen plan applied. */
     var showPlan by mutableStateOf(false)
         private set
