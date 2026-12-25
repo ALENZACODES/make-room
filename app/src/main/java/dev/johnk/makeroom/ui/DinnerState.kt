@@ -259,6 +259,38 @@ fun toggleTucked(id: String) {
         canUndo = false
     }
 
+
+    /**
+     * For each number of tucked chairs below the recommended count, how many
+     * of those combinations open every moment in both directions, and how many were checked.
+     */
+    fun smallerCombinations(): List<String> {
+        val best = result?.best ?: return emptyList()
+        val need = best.peopleAsked
+        val seat = room.chairs.first { it.id == seatId }
+        val others = room.chairs.filter { it.id != seatId && it.occupied }
+        val solver = DinnerSolver(room, guest)
+        val lines = mutableListOf<String>()
+        for (k in 0 until need) {
+            var checked = 0
+            var opened = 0
+            val n = others.size
+            for (mask in 0 until (1 shl n)) {
+                val ids = others.filterIndexed { i, _ -> (mask shr i) and 1 == 1 }
+                if (ids.size != k) continue
+                checked += 1
+                val changes = ids.map { ChairChange.KeepTucked(it.id) }
+                val ok = Moment.entries.all { solver.check(it, seat, changes).ok }
+                if (ok) opened += 1
+            }
+            val word = if (k == 1) "chair" else "chairs"
+            lines.add(k.toString() + " " + word + ": " + opened + " of " + checked + " combinations open all four moments")
+        }
+        val names = best.changes.filterIsInstance<ChairChange.KeepTucked>().joinToString(", ") { it.chairId }
+        lines.add(need.toString() + " chairs: " + names + " opens all four moments, both directions")
+        return lines
+    }
+
     private var sceneCache: Pair<String, SceneSnapshot>? = null
     private val scenes = HashMap<String, DinnerScene>()
 

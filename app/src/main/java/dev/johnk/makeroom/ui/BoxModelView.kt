@@ -973,6 +973,8 @@ private class RoomGeometry(
     val pinchText: String? = issue?.let {
         if (it.pinch == null) {
             null
+        } else if (it.blockedByTurn || it.gapCm + 0.05 >= guestWidthCm) {
+            "Door turn too tight · " + formatMeasurement(it.doorTurnCm) + " cm available"
         } else {
             "${formatMeasurement(it.gapCm)} cm available · " +
                 "${formatMeasurement(guestWidthCm)} cm required · " +
@@ -2450,7 +2452,8 @@ private class RenderedRoom(
 
         // Beside the room, vertically centred, so the callout stays off the route and the doorway.
         val roomTop = corners.minOfOrNull { it.y } ?: anchor.y
-        val beside = roomTop + (roomBottom - roomTop) * 0.18f - labelHeight / 2f
+        // Low on the left, level with the doorway, so the leader does not cross the A1 label.
+        val beside = roomBottom - labelHeight - 8f * density
         val top = beside.coerceIn(
             safeTop,
             max(safeTop, height - margin - labelHeight)

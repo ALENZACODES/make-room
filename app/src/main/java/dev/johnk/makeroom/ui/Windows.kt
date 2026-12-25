@@ -1,4 +1,5 @@
 package dev.johnk.makeroom.ui
+import androidx.compose.foundation.border
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -282,12 +283,16 @@ private fun ModelWindow() {
                     text = state.moment.label.uppercase() + "  ·  SEAT " + state.seatId,
                     style = TextStyle(color = Palette.navy, fontSize = 28.sp, fontWeight = FontWeight.Bold),
                 )
+                val widthShort = issue?.pinch != null && issue.blockedByTurn.not() && issue.gapCm + 0.05 < guestWidthCm
                 val headline = when {
-                    allOpen -> "Route open — all four moments"
+                    allOpen -> "Route open · 4/4 moments"
                     scene.check.ok -> "Route open"
-                    issue?.pinch != null -> "Route blocked — " + cm1(guestWidthCm - issue.gapCm) + " cm short"
+                    issue?.blockedByTurn == true -> "Route blocked — turn too tight"
+                    widthShort -> "Route blocked — " + cm1(guestWidthCm - issue!!.gapCm) + " cm short"
                     else -> "Route blocked"
                 }
+                val doorFree = minOf(scene.check.toSeat.doorTurnCm, scene.check.backToDoor.doorTurnCm)
+                val turnNeed = state.guest.turningDiameterCm
                 BasicText(
                     text = headline,
                     style = TextStyle(
@@ -296,7 +301,7 @@ private fun ModelWindow() {
                         fontWeight = FontWeight.Bold,
                     ),
                 )
-                if (issue?.pinch != null && !scene.check.ok) {
+                if (widthShort && !scene.check.ok) {
                     BasicText(
                         text = cm1(issue.gapCm) + " cm available · " + cm1(guestWidthCm) + " cm required",
                         style = TextStyle(color = Palette.red, fontSize = 32.sp, fontWeight = FontWeight.Bold),
@@ -312,37 +317,77 @@ private fun ModelWindow() {
                         style = TextStyle(color = Palette.navy, fontSize = 28.sp, fontWeight = FontWeight.Bold),
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (doorFree > 1.0) {
+                    val shortTurn = turnNeed - doorFree
                     BasicText(
+                        text = if (shortTurn > 0.05) "Door turning clearance insufficient" else "Door turning clearance fits",
+                        style = TextStyle(color = if (shortTurn > 0.05) Palette.red else Palette.navy, fontSize = 36.sp, fontWeight = FontWeight.Bold),
+                    )
+                    BasicText(
+                        text = cm1(doorFree) + " cm available · " + cm1(turnNeed) + " cm required" + if (shortTurn > 0.05) " · " + cm1(shortTurn) + " cm short" else "",
+                        style = TextStyle(color = if (shortTurn > 0.05) Palette.red else Palette.navy, fontSize = 32.sp, fontWeight = FontWeight.Bold),
+                    )
+                    if (shortTurn > 0.05) {
+                        BasicText(
+                            text = "No allowed chair move reaches " + cm1(turnNeed) + " cm at the door.",
+                            style = TextStyle(color = Palette.navy, fontSize = 28.sp),
+                        )
+                    }
+                }
+                if (state.previewPlan && best != null) {
+                    val steps = best.changes.filterIsInstance<dev.johnk.makeroom.core.ChairChange.KeepTucked>()
+                    steps.forEachIndexed { i, change ->
+                        BasicText(
+                            text = (i + 1).toString() + "  Tuck " + change.chairId + " toward the table",
+                            style = TextStyle(color = Palette.navy, fontSize = 34.sp, fontWeight = FontWeight.Bold),
+                        )
+                    }
+                }
+                val applied = allOpen && (state.showPlan || state.handTucked.isNotEmpty())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!applied) BasicText(
                         text = if (state.previewPlan) "Hide preview" else "Preview moves",
                         modifier = Modifier.background(Palette.navy, RoundedCornerShape(10.dp)).clickable {
                             state.setPreview(!state.previewPlan)
                         }.padding(horizontal = 14.dp, vertical = 10.dp),
-                        style = TextStyle(color = Palette.white, fontSize = 26.sp, fontWeight = FontWeight.Bold),
+                        style = TextStyle(color = Palette.white, fontSize = 34.sp, fontWeight = FontWeight.Bold),
                     )
-                    BasicText(
+                    if (!applied) BasicText(
                         text = "Apply all " + moves,
                         modifier = Modifier.background(Palette.navy, RoundedCornerShape(10.dp)).clickable {
                             state.applyRecommended()
                         }.padding(horizontal = 14.dp, vertical = 10.dp),
-                        style = TextStyle(color = Palette.white, fontSize = 26.sp, fontWeight = FontWeight.Bold),
+                        style = TextStyle(color = Palette.white, fontSize = 34.sp, fontWeight = FontWeight.Bold),
                     )
+                    if (applied) {
+                        BasicText(
+                            text = if (state.previewPlan) "Hide moves" else "Review moves",
+                            modifier = Modifier.background(Palette.navy, RoundedCornerShape(10.dp)).clickable {
+                                state.setPreview(!state.previewPlan)
+                            }.padding(horizontal = 14.dp, vertical = 10.dp),
+                            style = TextStyle(color = Palette.white, fontSize = 34.sp, fontWeight = FontWeight.Bold),
+                        )
+                    }
                     if (state.canUndo) {
                         BasicText(
                             text = "Undo",
-                            modifier = Modifier.background(Palette.white, RoundedCornerShape(10.dp)).clickable {
+                            modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(10.dp)).background(Palette.white, RoundedCornerShape(10.dp)).clickable {
                                 state.undoTuck()
                             }.padding(horizontal = 14.dp, vertical = 10.dp),
-                            style = TextStyle(color = Palette.navy, fontSize = 26.sp, fontWeight = FontWeight.Bold),
+                            style = TextStyle(color = Palette.navy, fontSize = 34.sp, fontWeight = FontWeight.Bold),
                         )
                     }
-                    BasicText(
-                        text = "Back to Room",
-                        modifier = Modifier.background(Palette.navy, RoundedCornerShape(10.dp)).clickable {
-                            close()
-                        }.padding(horizontal = 14.dp, vertical = 10.dp),
-                        style = TextStyle(color = Palette.white, fontSize = 26.sp, fontWeight = FontWeight.Bold),
-                    )
+                }
+                val whyOpen = remember { mutableStateOf(false) }
+                BasicText(
+                    text = if (whyOpen.value) "Hide why three chairs" else "Why three chairs?",
+                    modifier = Modifier.padding(top = 6.dp).background(Palette.white, RoundedCornerShape(10.dp)).clickable { whyOpen.value = !whyOpen.value }.padding(horizontal = 12.dp, vertical = 8.dp),
+                    style = TextStyle(color = Palette.navy, fontSize = 30.sp, fontWeight = FontWeight.Bold),
+                )
+                if (whyOpen.value) {
+                    for (line in state.smallerCombinations()) {
+                        BasicText(text = line, style = TextStyle(color = Palette.navy, fontSize = 28.sp, fontWeight = FontWeight.Bold))
+                    }
                 }
                 val rows = listOf(
                     scene.chairs.filter { it.chair.id.startsWith("B") },
@@ -360,6 +405,7 @@ private fun ModelWindow() {
                                 text = if (active) id + " IN" else id,
                                 modifier = Modifier
                                     .weight(1f)
+                                    .border(2.dp, Palette.navy, RoundedCornerShape(10.dp))
                                     .background(if (active) Palette.navy else Palette.white, RoundedCornerShape(10.dp))
                                     .clickable { toggle(id) }
                                     .padding(horizontal = 8.dp, vertical = 10.dp),
@@ -506,6 +552,31 @@ fun isClosePad(hit: Entity?): Boolean {
 
 
 
+
+private fun widePlate(parent: Entity, text: String): Entity {
+    val bmp = android.graphics.Bitmap.createBitmap(768, 96, android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bmp)
+    canvas.drawColor(android.graphics.Color.WHITE)
+    val border = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    border.color = android.graphics.Color.rgb(1, 31, 91)
+    border.style = android.graphics.Paint.Style.STROKE
+    border.strokeWidth = 8f
+    canvas.drawRect(4f, 4f, 764f, 92f, border)
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    paint.color = android.graphics.Color.rgb(153, 0, 0)
+    paint.textSize = 48f
+    paint.isFakeBoldText = true
+    paint.textAlign = android.graphics.Paint.Align.CENTER
+    canvas.drawText(text, 384f, 64f, paint)
+    val mat = UnlitMaterial.create(BlendingMode.OPAQUE)
+    mat.setBaseColor(Color4.fromSRGBHex("#FFFFFF"))
+    mat.setBaseColorTexture(TextureResource.create(bmp))
+    val plate = ModelEntity(MeshResource.createPlane(0.60f, 0.075f, 0.004f), mat)
+    plate.setName("make-room-turn-label")
+    check(parent.addChild(plate))
+    return plate
+}
+
 private fun labelPlate(parent: Entity, text: String, tucked: Boolean): Entity {
     val bmp = android.graphics.Bitmap.createBitmap(128, 64, android.graphics.Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(bmp)
@@ -623,16 +694,9 @@ private fun addClosePad(
         }
 
     private val band by lazy {
-        try {
-            UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
-                setBaseColor(
-                    Color4.fromSRGBHex(Layer3D.BAND.hex),
-                )
-                setOpacity(0.25f)
-            }
-        } catch (_: Exception) {
-            solid("#D5DFEE")
-        }
+        // Opaque pale fill. Overlapping translucent band pieces stacked
+        // into fan-shaped streaks along the curved part of the route.
+        solid("#D5DFEE")
     }
 
     /**
@@ -1067,44 +1131,89 @@ private fun updateChairs(
         previewLayer = null
         if (!preview || centres.isEmpty()) return
         val layer = Entity()
-        val ghost = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
-            setBaseColor(Color4.fromSRGBHex("#011F5B"))
-            setOpacity(0.35f)
-        }
+        val ghost = solid("#697E99")
         val arrow = solid("#990000")
+        val m = METRES_PER_CM
+        // Draw the ghosts above the chair backs and the table top, so every
+        // recommended position stays visible from the tabletop camera.
+        val ghostUp = 96.0
         var step = 0
         for (placement in scene.chairs) {
             val id = placement.chair.id
             val target = centres[id] ?: continue
+            android.util.Log.i("MakeRoomTap", "Preview " + id + " from=" + placement.centre + " to=" + target + " tucked=" + placement.keptTucked)
             if (placement.keptTucked) continue
             step += 1
-            val m = METRES_PER_CM
+            val far = target.y > room.depthCm / 2.0
+            val up = if (far) 40.0 else ghostUp
+            val shownAt = if (far) Pt(target.x + 55.0, target.y - 85.0) else target
             box(
                 parent = layer,
                 paint = ghost,
-                centre = positionOf(target, 22.0),
-                size = modelVector(42.0 * m, 6.0 * m, 40.0 * m),
+                centre = positionOf(shownAt, up),
+                size = modelVector(46.0 * m, 8.0 * m, 44.0 * m),
                 yaw = 0.0,
             )
+            // Outline so the ghost reads as a chair position, not a floor mark.
+            val edge = 3.0
+            for ((ox, oz, sx, sz) in listOf(
+                listOf(0.0, 22.0, 46.0, edge),
+                listOf(0.0, -22.0, 46.0, edge),
+                listOf(23.0, 0.0, edge, 44.0),
+                listOf(-23.0, 0.0, edge, 44.0),
+            )) {
+                val c = positionOf(shownAt, up + 5.0)
+                box(
+                    parent = layer,
+                    paint = arrow,
+                    centre = Vector3(c.x + (ox * m).toFloat(), c.y, c.z + (oz * m).toFloat()),
+                    size = modelVector(sx * m, 3.0 * m, sz * m),
+                    yaw = 0.0,
+                )
+            }
             val from = placement.centre
-            val dx = target.x - from.x
-            val dy = target.y - from.y
+            val dx = shownAt.x - from.x
+            val dy = shownAt.y - from.y
             val len = kotlin.math.hypot(dx, dy)
             if (len > 1.0) {
-                val mid = Pt((from.x + target.x) / 2.0, (from.y + target.y) / 2.0)
+                val mid = Pt((from.x + shownAt.x) / 2.0, (from.y + shownAt.y) / 2.0)
                 val yaw = Math.toDegrees(kotlin.math.atan2(dx, -dy))
                 box(
                     parent = layer,
                     paint = arrow,
-                    centre = positionOf(mid, 8.0),
-                    size = modelVector(10.0 * m, 4.0 * m, len * m),
+                    centre = positionOf(mid, ghostUp),
+                    size = modelVector(12.0 * m, 5.0 * m, len * m),
                     yaw = yaw,
                 )
+                // Arrow head: two short bars meeting at the ghost.
+                val ux = dx / len
+                val uy = dy / len
+                val head = 26.0
+                for (side in listOf(-1.0, 1.0)) {
+                    val ang = Math.toRadians(side * 40.0)
+                    val hx = -ux * kotlin.math.cos(ang) - uy * kotlin.math.sin(ang)
+                    val hy = ux * kotlin.math.sin(ang) - uy * kotlin.math.cos(ang)
+                    val tip = Pt(shownAt.x + hx * head / 2.0, shownAt.y + hy * head / 2.0)
+                    val hyaw = Math.toDegrees(kotlin.math.atan2(hx, -hy))
+                    box(
+                        parent = layer,
+                        paint = arrow,
+                        centre = positionOf(tip, ghostUp),
+                        size = modelVector(9.0 * m, 4.0 * m, head * m),
+                        yaw = hyaw,
+                    )
+                }
             }
             val tag = labelPlate(layer, step.toString(), true)
+            // Far-side chairs sit near the back wall. Pull their badge toward the door
+            // so it stays inside the volume and is not hidden behind the back wall.
+            // The far-side destination sits near the back wall. Keep its badge
+            // just above that ghost, and shift it toward the middle of the floor
+            // so the volume edge does not cut it off.
+            val badgeAt = if (far) Pt(target.x - 55.0, target.y - 25.0) else Pt(target.x + (if (step == 1) -28.0 else 28.0), target.y)
             tag.editPose {
-                position = positionOf(target, 36.0)
-                scaleVector = Vector3(1.3f, 1.3f, 1.3f)
+                position = positionOf(if (far) Pt(shownAt.x + 70.0, shownAt.y - 10.0) else badgeAt, if (far) 55.0 else ghostUp + 36.0)
+                scaleVector = Vector3(1.35f, 1.35f, 1.35f)
             }
         }
         previewLayer = layer
@@ -1132,10 +1241,39 @@ private fun updateChairs(
             box(
                 parent = layer,
                 paint = paint,
-                centre = positionOf(p, 3.0),
-                size = modelVector(6.0 * m, 2.0 * m, 6.0 * m),
+                centre = positionOf(p, 34.0),
+                size = modelVector(9.0 * m, 3.0 * m, 9.0 * m),
                 yaw = 0.0,
             )
+        }
+        if (needCm > freeCm + 0.05) {
+            val needPaint = solid("#011F5B")
+            val needR = needCm / 2.0
+            for (i in 0 until steps) {
+                if (i % 2 == 1) continue
+                val a = 2.0 * Math.PI * i / steps
+                val p = Pt(door.x + needR * kotlin.math.cos(a), door.y + needR * kotlin.math.sin(a))
+                box(
+                    parent = layer,
+                    paint = needPaint,
+                    centre = positionOf(p, 36.0),
+                    size = modelVector(6.0 * m, 3.0 * m, 6.0 * m),
+                    yaw = 0.0,
+                )
+            }
+        }
+        val short = needCm - freeCm
+        val text = if (short > 0.05) {
+            cm1(freeCm) + " / " + cm1(needCm) + " cm, " + cm1(short) + " short"
+        } else {
+            cm1(freeCm) + " / " + cm1(needCm) + " cm"
+        }
+        val tag = widePlate(layer, text)
+        tag.editPose {
+            // Sit the label on the near side of the circle, inside the floor,
+            // so the full measurement stays inside the volume.
+            position = positionOf(Pt(door.x - 10.0, door.y - 8.0), 70.0)
+            scaleVector = Vector3(1f, 1f, 1f)
         }
         turnLayer = layer
         placeLayer(content, layer)
