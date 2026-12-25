@@ -1468,11 +1468,14 @@ private fun updateChairs(
 
     private val baseScales = mutableMapOf<Entity, Vector3>()
     private var b3Leader: Entity? = null
+    private val slidePieces = mutableListOf<Entity>()
     private var slideLayer: Entity? = null
     private var blockLayer: Entity? = null
 
     /** Before the optional slide, show where A3 would go: a see-through chair, an arrow and "20 cm". */
     private fun updateSlideHint(content: SpatialViewContent, scene: SceneSnapshot, hint: Boolean) {
+        for (piece in slidePieces) dropLayer(piece)
+        slidePieces.clear()
         dropLayer(slideLayer)
         slideLayer = null
         if (!hint) return
@@ -1553,6 +1556,39 @@ private fun updateChairs(
         }
         slideLayer = layer
         placeLayer(content, layer)
+        // Box meshes parented to this layer did not draw on the emulator, while the label plane did.
+        // Hand each box to the view directly, with the layer's tilt applied.
+        for (child in layer.getChildren().toList()) {
+            if (child.getName() == "make-room-label") continue
+            val local = child.components.get(TransformComponent::class.java) ?: continue
+            val lp = local.position
+            val lr = local.eulerAngles
+            val ls = local.scaleVector
+            check(layer.removeChild(child))
+            child.editPose {
+                position = lp
+                eulerAngles = lr
+                scaleVector = ls
+            }
+            tiltIntoView(child)
+            val pose = child.components.get(TransformComponent::class.java)
+            val base = tilted[layer]?.first
+            if (pose != null && base != null) {
+                // tiltIntoView treats the child's local position as a root position. Offset by the tilted layer origin.
+                val a = Math.toRadians(VIEW_PITCH)
+                val c = Math.cos(a).toFloat()
+                val sn = Math.sin(a).toFloat()
+                pose.position = Vector3(
+                    pose.position.x + base.x,
+                    pose.position.y + (base.y * c - base.z * sn),
+                    pose.position.z + (base.y * sn + base.z * c),
+                )
+                child.components.set(pose)
+            }
+            content.addEntity(child)
+            shown.add(child)
+            slidePieces.add(child)
+        }
         for (child in layer.getChildren()) {
             val pose = child.components.get(TransformComponent::class.java)
             android.util.Log.i("MakeRoomTap", "SlideHint child=" + child.getName() + " pos=" + pose?.position + " scale=" + pose?.scaleVector + " layerPos=" + layer.components.get(TransformComponent::class.java)?.position + " from=" + from + " to=" + to)
