@@ -44,7 +44,21 @@ class FloorGrid(private val room: Room, private val guest: GuestProfile, val cel
         return r * cols + c
     }
 
+    companion object {
+        const val CLEARANCE_WEIGHT = 6.0
+        const val HEADING_SPAN_CM = 20.0
+        const val TURN_ANGLE_DEG = 30.0
+        const val END_MARGIN_CM = 150.0
+    }
+
     fun isFree(p: Pt) = !blocked[cellOf(p)]
+
+    /** True if the cell is too close to a wall or obstacle for the guest's centre. */
+    fun isBlocked(c: Int, r: Int) = blocked[r * cols + c]
+
+    fun clearanceAt(p: Pt) = clearance[cellOf(p)]
+
+    fun cellCentre(c: Int, r: Int) = centre(c, r)
 
     fun route(from: Pt, to: Pt): RouteResult {
         val start = cellOf(from)
@@ -70,7 +84,8 @@ class FloorGrid(private val room: Room, private val guest: GuestProfile, val cel
                 if (blocked[v]) continue
                 // Don't cut corners diagonally between two blocked cells.
                 if (dc != 0 && dr != 0 && (blocked[ur * cols + nc] || blocked[nr * cols + uc])) continue
-                val nd = du + hypot(dc.toDouble(), dr.toDouble()) * cellCm
+                val step = hypot(dc.toDouble(), dr.toDouble()) * cellCm
+                val nd = du + step * costFactor(v)
                 if (nd < dist[v]) {
                     dist[v] = nd
                     prev[v] = u
@@ -93,52 +108,64 @@ class FloorGrid(private val room: Room, private val guest: GuestProfile, val cel
         return RouteResult(true, cells.map { centre(it % cols, it / cols) }, dist[goal], minClear, turns)
     }
 
-    private class Run(val dx: Int, val dy: Int, val cells: MutableList<Int>)
-
-    /** Groups the cell path into straight runs, dropping runs shorter than 15 cm as grid jitter. */
-    private fun runs(cells: List<Int>): List<Run> {
-        val out = mutableListOf<Run>()
-        for (i in 1 until cells.size) {
-            val dx = (cells[i] % cols) - (cells[i - 1] % cols)
-            val dy = (cells[i] / cols) - (cells[i - 1] / cols)
-            val last = out.lastOrNull()
-            if (last != null && last.dx == dx && last.dy == dy) last.cells.add(cells[i])
-            else out.add(Run(dx, dy, mutableListOf(cells[i - 1], cells[i])))
-        }
-        val minCells = (15.0 / cellCm).toInt()
-        var changed = true
-        while (changed && out.size > 1) {
-            changed = false
-            for (i in out.indices) {
-                if (out[i].cells.size - 1 < minCells && out.size > 1) {
-                    out.removeAt(i)
-                    changed = true
-                    break
-                }
-            }
-            // Merge neighbours that now share a direction.
-            var j = 1
-            while (j < out.size) {
-                if (out[j].dx == out[j - 1].dx && out[j].dy == out[j - 1].dy) {
-                    out[j - 1].cells.addAll(out[j].cells.drop(1))
-                    out.removeAt(j)
-                } else j++
-            }
-        }
-        return out
+    /**
+     * Cells with less free space than the turning radius cost more to cross, so the route keeps to the
+     * open middle of a passage where a turn can fit, instead of hugging furniture.
+     */
+    private fun costFactor(i: Int): Double {
+        val need = guest.turningDiameterCm / 2
+        if (need <= 0.0) return 1.0
+        val short = max(0.0, need - clearance[i]) / need
+        return 1.0 + CLEARANCE_WEIGHT * short
     }
 
-    private fun countTurns(cells: List<Int>): Int = max(0, runs(cells).size - 1)
+    /**
+     * Points along the route where the direction of travel changes by more than [TURN_ANGLE_DEG].
+     * Headings are measured over a stretch of about [HEADING_SPAN_CM], so the staircase steps of a
+     * diagonal grid path do not count as turns. A change that happens within [END_MARGIN_CM] of
+     * the start or the end is left out: there the guest sets off or pulls in beside the seat, and the
+     * seat approach is checked separately.
+     */
+    private fun turnPoints(cells: List<Int>): List<Int> {
+        val pts = cells.map { centre(it % cols, it / cols) }
+        val n = pts.size
+        if (n < 3) return emptyList()
+        val arc = DoubleArray(n)
+        for (i in 1 until n) arc[i] = arc[i - 1] + hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y)
+        val total = arc[n - 1]
+        val span = HEADING_SPAN_CM
+        fun heading(a: Int, b: Int) = Math.toDegrees(Math.atan2(pts[b].y - pts[a].y, pts[b].x - pts[a].x))
+        val raw = mutableListOf<Int>()
+        for (i in 1 until n - 1) {
+            var a = i
+            while (a > 0 && arc[i] - arc[a] < span) a--
+            var b = i
+            while (b < n - 1 && arc[b] - arc[i] < span) b++
+            if (a == i || b == i) continue
+            var diff = heading(i, b) - heading(a, i)
+            while (diff > 180) diff -= 360
+            while (diff < -180) diff += 360
+            if (kotlin.math.abs(diff) > TURN_ANGLE_DEG) raw.add(i)
+        }
+        // Group neighbouring flagged points into one turn, kept at the middle of the group.
+        val turns = mutableListOf<Int>()
+        var k = 0
+        while (k < raw.size) {
+            var j = k
+            while (j + 1 < raw.size && arc[raw[j + 1]] - arc[raw[j]] <= span) j++
+            turns.add(raw[(k + j) / 2])
+            k = j + 1
+        }
+        val margin = END_MARGIN_CM
+        return turns.filter { arc[it] >= margin && total - arc[it] >= margin }
+    }
+
+    private fun countTurns(cells: List<Int>): Int = turnPoints(cells).size
 
     /** At each real turn, the guest needs turning space: free radius of half the turning diameter. */
     private fun turnsFit(cells: List<Int>): Boolean {
         val need = guest.turningDiameterCm / 2
-        val rs = runs(cells)
-        for (i in 1 until rs.size) {
-            val joint = rs[i].cells.first()
-            if (clearance[joint] < need) return false
-        }
-        return true
+        return turnPoints(cells).all { clearance[cells[it]] >= need - cellCm / 2 }
     }
 }
 

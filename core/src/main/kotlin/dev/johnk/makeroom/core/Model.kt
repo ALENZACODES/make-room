@@ -38,6 +38,7 @@ data class Rect(val id: String, val centre: Pt, val widthCm: Double, val depthCm
 
 data class Room(
     val id: String,
+    val name: String = id,
     val widthCm: Double,
     val depthCm: Double,
     val entrance: Pt,
