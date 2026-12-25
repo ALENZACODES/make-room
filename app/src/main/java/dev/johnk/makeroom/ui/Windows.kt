@@ -1466,9 +1466,9 @@ private fun updateChairs(
         val to = Pt(from.x + side.x * 20.0, from.y + side.y * 20.0)
         val ghost = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
             setBaseColor(Color4.fromSRGBHex("#011F5B"))
-            setOpacity(0.55f)
+            setOpacity(0.72f)
         }
-        val up = 168.0
+        val up = 150.0
         box(parent = layer, paint = ghost, centre = positionOf(to, up), size = modelVector(46.0 * m, 8.0 * m, 44.0 * m), yaw = 0.0)
         val edgePaint = solid("#011F5B")
         for ((ox, oz, sx, sz) in listOf(
@@ -1528,10 +1528,10 @@ private fun updateChairs(
         val have = if (leg.blockedByTurn) (leg.tightestTurnCm ?: leg.gapCm) else leg.gapCm
         val need = if (leg.blockedByTurn) turnNeedCm else guestWidthCm
         val tag = widePlate(layer, "Blocked · " + cm1(have) + " cm", "needs " + cm1(need) + " cm", true)
-        val at = Pt(p.x - 120.0, p.y - 70.0)
+        val at = Pt(p.x - 150.0, p.y + 90.0)
         tag.editPose {
             position = positionOf(at, 80.0)
-            scaleVector = Vector3(0.62f, 0.62f, 0.62f)
+            scaleVector = Vector3(0.85f, 0.85f, 0.85f)
         }
         val leadFrom = Pt(p.x - radius, p.y)
         val leadTo = Pt(at.x + 0.11 / METRES_PER_CM, at.y)
@@ -1628,12 +1628,13 @@ fun show(
                 // After the slide, keep A3 IN over the chair itself.
                 "A3" -> if (slid != 0.0) 0.0 else 16.0
                 // B3 IN sits left of B3, clear of A3 IN.
-                "B3" -> if (scene.chairs.firstOrNull { it.chair.id == "B3" }?.keptTucked == true) -36.0 else 0.0
+                "B3" -> if (scene.chairs.firstOrNull { it.chair.id == "B3" }?.keptTucked == true) -88.0 else 0.0
                 else -> 0.0
             }
             val lift = when {
                 id == "A2" -> 124.0
                 id == "A3" && slid != 0.0 -> 118.0
+                id == "B3" && scene.chairs.firstOrNull { it.chair.id == "B3" }?.keptTucked == true -> 118.0
                 id.startsWith("B") -> 70.0
                 else -> 108.0
             }
