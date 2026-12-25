@@ -1537,7 +1537,7 @@ private fun updateChairs(
             }
             // Same placement as a real chair: the group origin sits on the floor under the seat centre.
             group.editPose {
-                position = positionOf(to, 0.0)
+                position = positionOf(to, 96.0)
                 eulerAngles = EulerAngles(0f, 0f, 0f)
                 scaleVector = Vector3(1f, 1f, 1f)
             }
