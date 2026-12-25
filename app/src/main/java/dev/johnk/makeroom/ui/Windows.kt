@@ -1552,21 +1552,22 @@ private fun updateChairs(
         val layer = Entity()
         val foot = footprintPlate(layer, footW.toFloat(), footD.toFloat())
         foot.editPose {
-            position = positionOf(to, 3.0)
+            position = positionOf(to, 8.0)
             eulerAngles = EulerAngles(modelAngle(-90.0), 0f, 0f)
             scaleVector = Vector3(1f, 1f, 1f)
         }
         val here = arrowLabel(layer, "A3 here")
         here.editPose {
-            position = positionOf(Pt(to.x + side.x * 55.0, to.y + side.y * 55.0), 72.0)
-            scaleVector = Vector3(0.85f, 0.75f, 1f)
+            // Just in front of the footprint, toward the camera, clear of the chair legs.
+            position = positionOf(Pt(to.x - 62.0, to.y - 70.0), 74.0)
+            scaleVector = Vector3(1.05f, 0.95f, 1f)
         }
         val tag = arrowLabel(layer, "← 20 cm")
         val midPt = Pt((from.x + to.x) / 2.0, (from.y + to.y) / 2.0)
         tag.editPose {
             // In the clear gap in front of A3 and the destination, below the chair seats.
-            position = positionOf(Pt(midPt.x, midPt.y - 36.0), 70.0)
-            scaleVector = Vector3(0.8f, 0.7f, 1f)
+            position = positionOf(Pt(midPt.x, midPt.y - 28.0), 74.0)
+            scaleVector = Vector3(1.0f, 0.9f, 1f)
         }
         slideLayer = layer
         placeLayer(content, layer)
