@@ -114,6 +114,8 @@ internal fun SpatialAppScope.registerModelWindow() {
 }
 
 
+private val modelTaps = dev.johnk.makeroom.core.TapSequence()
+
 @Composable
 private fun ModelWindow() {
     val navigator = LocalSpatialNavigator.current
@@ -184,10 +186,21 @@ private fun ModelWindow() {
                         content: SpatialViewContent,
                     ) {
                         try {
+                            val planned = state.result?.best?.changes ?: emptyList()
+                            val plannedScene = dev.johnk.makeroom.core.DinnerScene(room, state.guest)
+                                .snapshot(state.moment, state.seatId, planned, true)
+                            val centres = plannedScene.chairs
+                                .filter { it.keptTucked }
+                                .associate { it.chair.id to it.centre }
                             model.show(
                                 content,
                                 scene,
                                 guestWidthCm,
+                                preview = state.previewPlan,
+                                previewCentres = centres,
+                                doorTurnCm = minOf(scene.check.toSeat.doorTurnCm, scene.check.backToDoor.doorTurnCm),
+                                turnNeedCm = state.guest.turningDiameterCm,
+                                door = room.entrance,
                             )
                         } catch (e: Exception) {
                             android.util.Log.i(
@@ -224,7 +237,10 @@ private fun ModelWindow() {
                                         "Spatial hit pose=" + pose?.position + " parent=" + hit?.getParent()?.getName(),
                                     )
 
-                                    if (model.isClosePad(hit)) {
+                                    val stamp = tap.position.toString() + "@" + (android.os.SystemClock.uptimeMillis() / 400)
+                                    if (!modelTaps.accept(stamp)) {
+                                        android.util.Log.i("MakeRoomTap", "Repeated spatial tap ignored")
+                                    } else if (model.isClosePad(hit)) {
                                         close()
                                     } else {
                                         val id =
@@ -253,89 +269,109 @@ private fun ModelWindow() {
 
             val issue = scene.blockedLeg()
             val best = state.result?.best
-            if (!state.solving && best != null) {
-                val moves = best.peopleAsked
+            val moves = best?.peopleAsked ?: 0
+            val allOpen = dev.johnk.makeroom.core.Moment.entries.all { state.sceneFor(it).check.ok }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .background(Palette.white, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            ) {
                 BasicText(
-                    text = "Recommended plan: " + moves + " chairs tucked. No plan with fewer opens every moment.",
-                    modifier = Modifier
-                        .background(Palette.white, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    style = TextStyle(color = Palette.navy, fontSize = 16.sp, fontWeight = FontWeight.Bold),
+                    text = state.moment.label.uppercase() + "  ·  SEAT " + state.seatId,
+                    style = TextStyle(color = Palette.navy, fontSize = 28.sp, fontWeight = FontWeight.Bold),
                 )
-            }
-
-            if (!state.solving && issue?.pinch != null) {
+                val headline = when {
+                    allOpen -> "Route open — all four moments"
+                    scene.check.ok -> "Route open"
+                    issue?.pinch != null -> "Route blocked — " + cm1(guestWidthCm - issue.gapCm) + " cm short"
+                    else -> "Route blocked"
+                }
                 BasicText(
-                    text = cm1(issue.gapCm) +
-                        " cm available · " +
-                        cm1(guestWidthCm) +
-                        " cm required · " +
-                        cm1(guestWidthCm - issue.gapCm) +
-                        " cm short",
-                    modifier = Modifier
-                        .background(
-                            Palette.white,
-                            RoundedCornerShape(10.dp),
-                        )
-                        .padding(8.dp),
+                    text = headline,
                     style = TextStyle(
-                        color = Palette.red,
-                        fontSize = 22.sp,
+                        color = if (scene.check.ok) Palette.navy else Palette.red,
+                        fontSize = 40.sp,
                         fontWeight = FontWeight.Bold,
                     ),
                 )
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        horizontal = 8.dp,
-                        vertical = 8.dp,
-                    ),
-                horizontalArrangement =
-                    Arrangement.spacedBy(6.dp),
-                verticalAlignment =
-                    Alignment.CenterVertically,
-            ) {
-                for (placement in scene.chairs) {
-                    val id = placement.chair.id
-
-                    val active =
-                        id in state.handTucked ||
-                            placement.keptTucked
-
+                if (issue?.pinch != null && !scene.check.ok) {
                     BasicText(
-                        text = id,
-                        modifier = Modifier
-                            .weight(1f)
-                            .background(
-                                if (active) {
-                                    Palette.navy
-                                } else {
-                                    Palette.white
-                                },
-                                RoundedCornerShape(10.dp),
-                            )
-                            .clickable {
-                                toggle(id)
-                            }
-                            .padding(
-                                horizontal = 8.dp,
-                                vertical = 14.dp,
-                            ),
-                        style = TextStyle(
-                            color = if (active) {
-                                Palette.white
-                            } else {
-                                Palette.navy
-                            },
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                        ),
+                        text = cm1(issue.gapCm) + " cm available · " + cm1(guestWidthCm) + " cm required",
+                        style = TextStyle(color = Palette.red, fontSize = 32.sp, fontWeight = FontWeight.Bold),
                     )
                 }
-
+                if (!state.solving && best != null) {
+                    BasicText(
+                        text = if (state.showPlan && allOpen) {
+                            moves.toString() + " chairs moved · Minimum solution"
+                        } else {
+                            moves.toString() + " chair moves needed. No smaller set opens all four moments."
+                        },
+                        style = TextStyle(color = Palette.navy, fontSize = 28.sp, fontWeight = FontWeight.Bold),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BasicText(
+                        text = if (state.previewPlan) "Hide preview" else "Preview moves",
+                        modifier = Modifier.background(Palette.navy, RoundedCornerShape(10.dp)).clickable {
+                            state.setPreview(!state.previewPlan)
+                        }.padding(horizontal = 14.dp, vertical = 10.dp),
+                        style = TextStyle(color = Palette.white, fontSize = 26.sp, fontWeight = FontWeight.Bold),
+                    )
+                    BasicText(
+                        text = "Apply all " + moves,
+                        modifier = Modifier.background(Palette.navy, RoundedCornerShape(10.dp)).clickable {
+                            state.applyRecommended()
+                        }.padding(horizontal = 14.dp, vertical = 10.dp),
+                        style = TextStyle(color = Palette.white, fontSize = 26.sp, fontWeight = FontWeight.Bold),
+                    )
+                    if (state.canUndo) {
+                        BasicText(
+                            text = "Undo",
+                            modifier = Modifier.background(Palette.white, RoundedCornerShape(10.dp)).clickable {
+                                state.undoTuck()
+                            }.padding(horizontal = 14.dp, vertical = 10.dp),
+                            style = TextStyle(color = Palette.navy, fontSize = 26.sp, fontWeight = FontWeight.Bold),
+                        )
+                    }
+                    BasicText(
+                        text = "Back to Room",
+                        modifier = Modifier.background(Palette.navy, RoundedCornerShape(10.dp)).clickable {
+                            close()
+                        }.padding(horizontal = 14.dp, vertical = 10.dp),
+                        style = TextStyle(color = Palette.white, fontSize = 26.sp, fontWeight = FontWeight.Bold),
+                    )
+                }
+                val rows = listOf(
+                    scene.chairs.filter { it.chair.id.startsWith("B") },
+                    scene.chairs.filter { it.chair.id.startsWith("A") },
+                )
+                for (rowChairs in rows) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        for (placement in rowChairs) {
+                            val id = placement.chair.id
+                            val active = id in state.handTucked || placement.keptTucked
+                            BasicText(
+                                text = if (active) id + " IN" else id,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .background(if (active) Palette.navy else Palette.white, RoundedCornerShape(10.dp))
+                                    .clickable { toggle(id) }
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                                style = TextStyle(
+                                    color = if (active) Palette.white else Palette.navy,
+                                    fontSize = 28.sp,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -473,19 +509,20 @@ fun isClosePad(hit: Entity?): Boolean {
 private fun labelPlate(parent: Entity, text: String, tucked: Boolean): Entity {
     val bmp = android.graphics.Bitmap.createBitmap(128, 64, android.graphics.Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(bmp)
-    canvas.drawColor(if (tucked) android.graphics.Color.rgb(1, 31, 91) else android.graphics.Color.WHITE)
+    canvas.drawColor(android.graphics.Color.rgb(1, 31, 91))
     val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-    paint.color = if (tucked) android.graphics.Color.WHITE else android.graphics.Color.rgb(1, 31, 91)
-    paint.textSize = 40f
+    paint.color = android.graphics.Color.WHITE
+    paint.textSize = 44f
     paint.isFakeBoldText = true
     paint.textAlign = android.graphics.Paint.Align.CENTER
     canvas.drawText(text, 64f, 46f, paint)
-    val mat = UnlitMaterial.create(BlendingMode.TRANSPARENT)
+    val mat = UnlitMaterial.create(BlendingMode.OPAQUE)
+    mat.setBaseColor(Color4.fromSRGBHex("#FFFFFF"))
     mat.setBaseColorTexture(TextureResource.create(bmp))
-    val plate = ModelEntity(MeshResource.createPlane(0.075f, 0.038f, 0.004f), mat)
+    val plate = ModelEntity(MeshResource.createPlane(0.11f, 0.055f, 0.004f), mat)
     plate.setName("make-room-label")
     plate.editPose {
-        position = Vector3(0f, (H.BACK_TOP_CM * METRES_PER_CM * 1.25).toFloat(), 0.02f)
+        position = Vector3(0f, (H.BACK_TOP_CM * METRES_PER_CM * 1.05).toFloat(), 0.03f)
         eulerAngles = EulerAngles(0f, 0f, 0f)
         scaleVector = Vector3(1f, 1f, 1f)
     }
@@ -500,8 +537,8 @@ private fun addClosePad(
 
     val padMesh = MeshResource.createBox(
         Vector3(
-            0.110f,
-            0.066f,
+            0.24f,
+            0.07f,
             0.016f,
         ),
         0f,
@@ -509,7 +546,7 @@ private fun addClosePad(
 
     val pad = ModelEntity(
         padMesh,
-        solid("#990000"),
+        solid("#011F5B"),
     )
 
     pad.setName("make-room-close")
@@ -541,51 +578,27 @@ private fun addClosePad(
 
     pad.createCollisionShapes(true)
 
-    val strokeMesh = MeshResource.createBox(
-        Vector3(
-            0.048f,
-            0.007f,
-            0.003f,
-        ),
-        0f,
-    )
-
-    for (angle in listOf(-45.0, 45.0)) {
-        val stroke = ModelEntity(
-            strokeMesh,
-            solid("#FFFFFF"),
-        )
-
-        stroke.setName("make-room-close-stroke")
-
-        stroke.editPose {
-            position = Vector3(
-                0f,
-                0f,
-                0.010f,
-            )
-
-            scaleVector = Vector3(
-                1f,
-                1f,
-                1f,
-            )
-
-            eulerAngles = EulerAngles(
-                0f,
-                0f,
-                modelAngle(angle),
-            )
-        }
-
-        stroke.components.set(
-            InteractableComponent(),
-        )
-
-        stroke.createCollisionShapes(true)
-
-        check(pad.addChild(stroke))
+    val labelBmp = android.graphics.Bitmap.createBitmap(512, 128, android.graphics.Bitmap.Config.ARGB_8888)
+    val labelCanvas = android.graphics.Canvas(labelBmp)
+    labelCanvas.drawColor(android.graphics.Color.rgb(1, 31, 91))
+    val labelPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    labelPaint.color = android.graphics.Color.WHITE
+    labelPaint.textSize = 64f
+    labelPaint.isFakeBoldText = true
+    labelPaint.textAlign = android.graphics.Paint.Align.CENTER
+    labelCanvas.drawText("Back to Room", 256f, 86f, labelPaint)
+    val labelMat = UnlitMaterial.create(BlendingMode.OPAQUE)
+    labelMat.setBaseColor(Color4.fromSRGBHex("#FFFFFF"))
+    labelMat.setBaseColorTexture(TextureResource.create(labelBmp))
+    val label = ModelEntity(MeshResource.createPlane(0.22f, 0.055f, 0.002f), labelMat)
+    label.setName("make-room-close-stroke")
+    label.editPose {
+        position = Vector3(0f, 0f, 0.012f)
+        scaleVector = Vector3(1f, 1f, 1f)
+        eulerAngles = EulerAngles(0f, 0f, 0f)
     }
+    label.components.set(InteractableComponent())
+    check(pad.addChild(label))
 
     content.addEntity(pad)
 
@@ -1029,10 +1042,119 @@ private fun updateChairs(
         }
     }
 
+
+    private fun dropLayer(layer: Entity?) {
+        if (layer == null) return
+        if (shown.remove(layer)) owner?.removeEntity(layer)
+        tilted.remove(layer)
+        layer.destroy(false)
+    }
+
+    private fun placeLayer(content: SpatialViewContent, layer: Entity) {
+        tiltIntoView(layer)
+        content.addEntity(layer)
+        shown.add(layer)
+    }
+
+    /** Ghost seats, arrows and step numbers for the recommended tucks. */
+    private fun updatePreview(
+        content: SpatialViewContent,
+        scene: SceneSnapshot,
+        preview: Boolean,
+        centres: Map<String, Pt>,
+    ) {
+        dropLayer(previewLayer)
+        previewLayer = null
+        if (!preview || centres.isEmpty()) return
+        val layer = Entity()
+        val ghost = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
+            setBaseColor(Color4.fromSRGBHex("#011F5B"))
+            setOpacity(0.35f)
+        }
+        val arrow = solid("#990000")
+        var step = 0
+        for (placement in scene.chairs) {
+            val id = placement.chair.id
+            val target = centres[id] ?: continue
+            if (placement.keptTucked) continue
+            step += 1
+            val m = METRES_PER_CM
+            box(
+                parent = layer,
+                paint = ghost,
+                centre = positionOf(target, 22.0),
+                size = modelVector(42.0 * m, 6.0 * m, 40.0 * m),
+                yaw = 0.0,
+            )
+            val from = placement.centre
+            val dx = target.x - from.x
+            val dy = target.y - from.y
+            val len = kotlin.math.hypot(dx, dy)
+            if (len > 1.0) {
+                val mid = Pt((from.x + target.x) / 2.0, (from.y + target.y) / 2.0)
+                val yaw = Math.toDegrees(kotlin.math.atan2(dx, -dy))
+                box(
+                    parent = layer,
+                    paint = arrow,
+                    centre = positionOf(mid, 8.0),
+                    size = modelVector(10.0 * m, 4.0 * m, len * m),
+                    yaw = yaw,
+                )
+            }
+            val tag = labelPlate(layer, step.toString(), true)
+            tag.editPose {
+                position = positionOf(target, 36.0)
+                scaleVector = Vector3(1.3f, 1.3f, 1.3f)
+            }
+        }
+        previewLayer = layer
+        placeLayer(content, layer)
+    }
+
+    /** Ring at the door showing the turning space that is free there. */
+    private fun updateTurnRing(
+        content: SpatialViewContent,
+        door: Pt?,
+        freeCm: Double,
+        needCm: Double,
+    ) {
+        dropLayer(turnLayer)
+        turnLayer = null
+        if (door == null || freeCm <= 1.0) return
+        val layer = Entity()
+        val paint = solid(if (freeCm + 0.05 < needCm) "#990000" else "#011F5B")
+        val radius = freeCm / 2.0
+        val m = METRES_PER_CM
+        val steps = 28
+        for (i in 0 until steps) {
+            val a = 2.0 * Math.PI * i / steps
+            val p = Pt(door.x + radius * kotlin.math.cos(a), door.y + radius * kotlin.math.sin(a))
+            box(
+                parent = layer,
+                paint = paint,
+                centre = positionOf(p, 3.0),
+                size = modelVector(6.0 * m, 2.0 * m, 6.0 * m),
+                yaw = 0.0,
+            )
+        }
+        turnLayer = layer
+        placeLayer(content, layer)
+    }
+
+
+    private var previewLayer: Entity? = null
+    private var lastPreview = false
+    private var turnLayer: Entity? = null
+
 fun show(
     content: SpatialViewContent,
     scene: SceneSnapshot,
     guestWidthCm: Double,
+    preview: Boolean = false,
+    previewCentres: Map<String, Pt> = emptyMap(),
+    doorTurnCm: Double = 0.0,
+    turnNeedCm: Double = 0.0,
+    door: Pt? = null,
 ) {
     if (owner !== content) {
         clear()
@@ -1041,7 +1163,8 @@ fun show(
     if (
         root != null &&
         lastScene == scene &&
-        lastWidth == guestWidthCm
+        lastWidth == guestWidthCm &&
+        lastPreview == preview
     ) {
         return
     }
@@ -1083,6 +1206,10 @@ fun show(
         scene = scene,
         guestWidthCm = guestWidthCm,
     )
+
+    updatePreview(content, scene, preview, previewCentres)
+    updateTurnRing(content, door, doorTurnCm, turnNeedCm)
+    lastPreview = preview
 
     // Only newly constructed pieces remain under staging.
     for (piece in parent.getChildren().toList()) {
@@ -1294,15 +1421,7 @@ private fun StatusStrip(scene: SceneSnapshot) {
                 Text(it, color = Palette.red, style = PicoTheme.typography.titleMedium)
             }
         }
-        if (!scene.check.ok) {
-            scene.blockedLeg()?.takeIf { it.pinch != null }?.let {
-                Text(
-                    cm1(it.gapCm) + " cm available · " + cm1(state.guest.widthCm) + " cm required · " + cm1(state.guest.widthCm - it.gapCm) + " cm short.",
-                    color = Palette.red,
-                    style = PicoTheme.typography.titleMedium,
-                )
-            }
-        } else {
+        if (scene.check.ok) {
             turningLines(scene.check, state.guest.turningDiameterCm).forEach { Body(it) }
         }
         if (!scene.check.seatSpaceFits) {

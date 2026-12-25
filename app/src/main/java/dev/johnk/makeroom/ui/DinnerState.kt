@@ -220,6 +220,27 @@ fun toggleTucked(id: String) {
 }
 
 
+    /** True while the recommended moves are previewed as ghosts in the 3D model. */
+    var previewPlan by mutableStateOf(false)
+        private set
+
+    fun setPreview(shown: Boolean) {
+        previewPlan = shown && result?.best != null
+    }
+
+    /** Chair ids the recommended plan asks to keep tucked in. */
+    fun recommendedTucks(): List<String> =
+        result?.best?.changes?.filterIsInstance<ChairChange.KeepTucked>()?.map { it.chairId } ?: emptyList()
+
+    /** Applies the recommended plan and keeps it undoable. */
+    fun applyRecommended() {
+        if (result?.best == null) return
+        rememberTuckState()
+        handTucked = emptySet()
+        showPlan = true
+        previewPlan = false
+    }
+
     /** Records the state before the plan is shown or hidden, so Undo can return to it. */
     fun notePlanChange() {
         rememberTuckState()

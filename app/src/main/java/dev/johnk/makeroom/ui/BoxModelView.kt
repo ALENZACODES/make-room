@@ -2427,11 +2427,10 @@ private class RenderedRoom(
         val roomBottom = corners.maxOfOrNull { it.y } ?: anchor.y
         val fitsBeside = (leftOutside >= margin) || (rightOutside + labelWidth <= width - margin)
         val left = when {
-            leftOutside >= margin && (anchor.x - roomLeft) <= (roomRight - anchor.x) -> leftOutside
-            rightOutside + labelWidth <= width - margin -> rightOutside
             leftOutside >= margin -> leftOutside
-            // No room beside the outline: centre the callout under the room instead of laying it over the furniture.
-            else -> ((roomLeft + roomRight) / 2f - labelWidth / 2f).coerceIn(margin, max(margin, width - margin - labelWidth))
+            rightOutside + labelWidth <= width - margin -> rightOutside
+            // No room beside the outline: keep the callout at the left edge, off the route.
+            else -> margin
         }
 
         val safeTop = min(
@@ -2449,8 +2448,10 @@ private class RenderedRoom(
             anchor.y + gap
         }
 
-        val belowRoom = (roomBottom + gapToEdge).coerceIn(safeTop, max(safeTop, height - margin - labelHeight))
-        val top = (if (fitsBeside) preferredTop else belowRoom).coerceIn(
+        // Beside the room, vertically centred, so the callout stays off the route and the doorway.
+        val roomTop = corners.minOfOrNull { it.y } ?: anchor.y
+        val beside = roomTop + (roomBottom - roomTop) * 0.18f - labelHeight / 2f
+        val top = beside.coerceIn(
             safeTop,
             max(safeTop, height - margin - labelHeight)
         )
