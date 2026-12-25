@@ -28,6 +28,7 @@ data class SceneSnapshot(
 /** Builds the drawn scene from the same rules the solver uses, so the picture matches the result. */
 class DinnerScene(val room: Room, val guest: GuestProfile, private val cellCm: Double = 5.0) {
     private val solver = DinnerSolver(room, guest, cellCm)
+    private val grids = HashMap<List<List<Pt>>, FloorGrid>()
 
     fun snapshot(moment: Moment, seatId: String, changes: List<ChairChange>, withPlan: Boolean): SceneSnapshot {
         val applied = if (withPlan) changes else emptyList()
@@ -45,8 +46,7 @@ class DinnerScene(val room: Room, val guest: GuestProfile, private val cellCm: D
             if (!isSeat) polys.add(fp)
             ChairPlacement(ch, fp, centroid(fp), keep, shift, isSeat)
         }
-        val grid = FloorGrid(room, guest, cellCm)
-        grid.block(polys)
+        val grid = grids.getOrPut(polys) { FloorGrid(room, guest, cellCm).also { it.block(polys) } }
         val blocked = mutableListOf<Pair<Int, Int>>()
         for (r in 0 until grid.rows) for (c in 0 until grid.cols) if (grid.isBlocked(c, r)) blocked.add(c to r)
         val seat = room.chairs.first { it.id == seatId }
@@ -54,7 +54,7 @@ class DinnerScene(val room: Room, val guest: GuestProfile, private val cellCm: D
             moment = moment,
             withPlan = withPlan,
             chairs = placements,
-            check = solver.check(moment, seat, applied),
+            check = solver.check(moment, seat, applied, explain = true),
             blockedCells = blocked,
             cols = grid.cols,
             rows = grid.rows,
@@ -79,4 +79,99 @@ object MoveSheetText {
     fun blockedMoments(plan: Plan): List<Moment> = plan.checks.filter { !it.ok }.map { it.moment }
 
     private fun fmt(v: Double): String = if (v == v.toLong().toDouble()) v.toLong().toString() else "%.1f".format(v)
+}
+
+enum class BoxKind { FLOOR, TABLE, FURNITURE, CHAIR, CHAIR_BACK, GUEST_SEAT, KEPT_TUCKED, ROUTE, BLOCKED_ROUTE, PINCH }
+
+/**
+ * A box for the 3D model, in metres. x runs across the room, y is up, and z runs away from the door
+ * wall. [rotationDeg] turns the box about the vertical axis, the same way as the chair facing.
+ */
+data class Box3(
+    val id: String,
+    val kind: BoxKind,
+    val cx: Double,
+    val cy: Double,
+    val cz: Double,
+    val sx: Double,
+    val sy: Double,
+    val sz: Double,
+    val rotationDeg: Double = 0.0,
+)
+
+/** Heights used for the model, in centimetres. Design values for the drawing, not measured furniture. */
+object ModelHeights {
+    const val FLOOR_CM = 2.0
+    const val TABLE_TOP_CM = 75.0
+    const val TABLE_THICKNESS_CM = 4.0
+    const val FURNITURE_CM = 85.0
+    const val SEAT_CM = 45.0
+    const val SEAT_THICKNESS_CM = 6.0
+    const val BACK_TOP_CM = 90.0
+    const val BACK_THICKNESS_CM = 5.0
+    const val ROUTE_CM = 1.5
+}
+
+/**
+ * The scene as boxes for a 3D model. [scale] 0.1 gives a 1:10 tabletop model centred on the room;
+ * [scale] 1.0 with [origin] at the doorway gives a life-size model with the doorway at the origin.
+ */
+fun SceneSnapshot.boxes(
+    room: Room,
+    scale: Double = 0.1,
+    origin: Pt = Pt(room.widthCm / 2, room.depthCm / 2),
+    routeWidthCm: Double = 10.0,
+): List<Box3> {
+    val m = scale / 100.0
+    fun box(id: String, kind: BoxKind, c: Pt, bottomCm: Double, w: Double, d: Double, h: Double, rot: Double = 0.0) =
+        Box3(id, kind, (c.x - origin.x) * m, (bottomCm + h / 2) * m, -(c.y - origin.y) * m, w * m, h * m, d * m, rot)
+    val out = mutableListOf<Box3>()
+    out += box("floor", BoxKind.FLOOR, Pt(room.widthCm / 2, room.depthCm / 2), -ModelHeights.FLOOR_CM, room.widthCm, room.depthCm, ModelHeights.FLOOR_CM)
+    out += box(
+        "table", BoxKind.TABLE, room.table.centre, ModelHeights.TABLE_TOP_CM - ModelHeights.TABLE_THICKNESS_CM,
+        room.table.widthCm, room.table.depthCm, ModelHeights.TABLE_THICKNESS_CM, room.table.rotationDeg,
+    )
+    // Table legs.
+    val legIn = 8.0
+    val legXs = listOf(room.table.centre.x - room.table.widthCm / 2 + legIn, room.table.centre.x + room.table.widthCm / 2 - legIn)
+    val legYs = listOf(room.table.centre.y - room.table.depthCm / 2 + legIn, room.table.centre.y + room.table.depthCm / 2 - legIn)
+    for ((i, x) in legXs.withIndex()) for ((j, y) in legYs.withIndex()) {
+        out += box("leg$i$j", BoxKind.TABLE, Pt(x, y), 0.0, 5.0, 5.0, ModelHeights.TABLE_TOP_CM - ModelHeights.TABLE_THICKNESS_CM)
+    }
+    room.obstacles.forEach { out += box(it.id, BoxKind.FURNITURE, it.centre, 0.0, it.widthCm, it.depthCm, ModelHeights.FURNITURE_CM, it.rotationDeg) }
+    chairs.forEach { cp ->
+        val kind = when {
+            cp.isGuestSeat -> BoxKind.GUEST_SEAT
+            cp.keptTucked -> BoxKind.KEPT_TUCKED
+            else -> BoxKind.CHAIR
+        }
+        val ch = cp.chair
+        out += box(ch.id, kind, cp.centre, ModelHeights.SEAT_CM - ModelHeights.SEAT_THICKNESS_CM, ch.widthCm, ch.depthCm, ModelHeights.SEAT_THICKNESS_CM, ch.facingDeg)
+        // Four legs and a backrest on the side away from the table.
+        val away = rotate(Pt(0.0, 1.0), ch.facingDeg)
+        val side = rotate(Pt(1.0, 0.0), ch.facingDeg)
+        val lx = ch.widthCm / 2 - 3.0
+        val lz = ch.depthCm / 2 - 3.0
+        var k = 0
+        for (a in listOf(-1.0, 1.0)) for (b in listOf(-1.0, 1.0)) {
+            val c = Pt(cp.centre.x + side.x * a * lx + away.x * b * lz, cp.centre.y + side.y * a * lx + away.y * b * lz)
+            out += box(ch.id + "-leg" + k, kind, c, 0.0, 4.0, 4.0, ModelHeights.SEAT_CM - ModelHeights.SEAT_THICKNESS_CM)
+            k++
+        }
+        val backOff = ch.depthCm / 2 - ModelHeights.BACK_THICKNESS_CM / 2
+        val bc = Pt(cp.centre.x + away.x * backOff, cp.centre.y + away.y * backOff)
+        out += box(
+            ch.id + "-back", if (kind == BoxKind.CHAIR) BoxKind.CHAIR_BACK else kind, bc, ModelHeights.SEAT_CM,
+            ch.widthCm, ModelHeights.BACK_THICKNESS_CM, ModelHeights.BACK_TOP_CM - ModelHeights.SEAT_CM, ch.facingDeg,
+        )
+    }
+    val kind = if (check.ok) BoxKind.ROUTE else BoxKind.BLOCKED_ROUTE
+    val step = maxOf(1, (routeWidthCm / cellCm / 2).toInt())
+    check.toSeat.path.forEachIndexed { i, p ->
+        if (i % step == 0) out += box("route$i", kind, p, 0.0, routeWidthCm, routeWidthCm, ModelHeights.ROUTE_CM)
+    }
+    check.toSeat.pinch?.let { p ->
+        out += box("pinch", BoxKind.PINCH, p, 0.0, routeWidthCm * 2, routeWidthCm * 2, ModelHeights.ROUTE_CM * 1.5)
+    }
+    return out
 }

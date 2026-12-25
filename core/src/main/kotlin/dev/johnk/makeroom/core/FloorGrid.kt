@@ -12,6 +12,12 @@ data class RouteResult(
     /** Smallest free radius along the path, in centimetres. */
     val minClearanceCm: Double,
     val turns: Int,
+    /** When the route is blocked, the tightest point on the way the guest would go. */
+    val pinch: Pt? = null,
+    /** Width available at [pinch], in centimetres. */
+    val gapCm: Double = 0.0,
+    /** True when a path exists but a turn on it does not have the guest's turning space. */
+    val blockedByTurn: Boolean = false,
 )
 
 /**
@@ -104,8 +110,84 @@ class FloorGrid(private val room: Room, private val guest: GuestProfile, val cel
         val turns = countTurns(cells)
         var minClear = Double.POSITIVE_INFINITY
         for (i in cells) minClear = minOf(minClear, clearance[i])
-        if (turns > 0 && !turnsFit(cells)) return RouteResult(false, cells.map { centre(it % cols, it / cols) }, dist[goal], minClear, turns)
+        if (turns > 0 && !turnsFit(cells)) {
+            val tight = tightestTurn(cells)
+            return RouteResult(
+                false, cells.map { centre(it % cols, it / cols) }, dist[goal], minClear, turns,
+                pinch = tight?.let { centre(it % cols, it / cols) },
+                gapCm = tight?.let { 2 * clearance[it] } ?: 0.0,
+                blockedByTurn = true,
+            )
+        }
         return RouteResult(true, cells.map { centre(it % cols, it / cols) }, dist[goal], minClear, turns)
+    }
+
+    private fun neighbours(u: Int): List<Int> {
+        val uc = u % cols
+        val ur = u / cols
+        val out = mutableListOf<Int>()
+        for (dr in -1..1) for (dc in -1..1) {
+            if (dc == 0 && dr == 0) continue
+            val nc = uc + dc
+            val nr = ur + dr
+            if (nc in 0 until cols && nr in 0 until rows) out.add(nr * cols + nc)
+        }
+        return out
+    }
+
+    /**
+     * The way the guest would go if width did not matter, drawn when no route fits. Cells inside or
+     * touching furniture are left out, and cells too narrow for the guest cost more, so the path
+     * follows the passages. The pinch is the tightest cell of the blocked stretch, moved toward the
+     * middle of the gap.
+     */
+    fun blockedRoute(from: Pt, to: Pt): RouteResult {
+        val start = cellOf(from)
+        val goal = cellOf(to)
+        val margin = guest.widthCm / 2
+        val dist = DoubleArray(cols * rows) { Double.POSITIVE_INFINITY }
+        val prev = IntArray(cols * rows) { -1 }
+        val pq = PriorityQueue<Pair<Int, Double>>(compareBy { it.second })
+        dist[start] = 0.0
+        pq.add(start to 0.0)
+        while (pq.isNotEmpty()) {
+            val (u, du) = pq.poll()
+            if (du > dist[u]) continue
+            if (u == goal) break
+            for (v in neighbours(u)) {
+                if (clearance[v] < cellCm) continue
+                val tight = max(0.0, margin - clearance[v]) / margin
+                val step = hypot((v % cols - u % cols).toDouble(), (v / cols - u / cols).toDouble()) * cellCm
+                val nd = du + step * (1 + 20 * tight)
+                if (nd < dist[v]) {
+                    dist[v] = nd
+                    prev[v] = u
+                    pq.add(v to nd)
+                }
+            }
+        }
+        if (dist[goal].isInfinite()) return RouteResult(false, emptyList(), 0.0, 0.0, 0)
+        val cells = mutableListOf<Int>()
+        var cur = goal
+        while (cur != -1) {
+            cells.add(cur)
+            cur = prev[cur]
+        }
+        cells.reverse()
+        var p = cells.filter { blocked[it] }.minByOrNull { clearance[it] } ?: cells.minByOrNull { clearance[it] } ?: start
+        repeat((margin / cellCm).toInt()) {
+            val n = neighbours(p).maxByOrNull { clearance[it] } ?: return@repeat
+            if (clearance[n] > clearance[p] + 1e-6 && clearance[n] < margin) p = n
+        }
+        return RouteResult(
+            false, cells.map { centre(it % cols, it / cols) }, dist[goal], clearance[p], 0,
+            pinch = centre(p % cols, p / cols), gapCm = 2 * clearance[p],
+        )
+    }
+
+    private fun tightestTurn(cells: List<Int>): Int? {
+        val need = guest.turningDiameterCm / 2
+        return turnPoints(cells).filter { clearance[cells[it]] < need - cellCm / 2 }.minByOrNull { clearance[cells[it]] }?.let { cells[it] }
     }
 
     /**

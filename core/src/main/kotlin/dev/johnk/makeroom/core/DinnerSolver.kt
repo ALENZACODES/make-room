@@ -43,7 +43,15 @@ class DinnerSolver(private val room: Room, private val guest: GuestProfile, priv
 
     fun seatPoint(chair: Chair): Pt = chair.centre
 
-    fun check(moment: Moment, seat: Chair, changes: List<ChairChange>): MomentCheck {
+    private val memo = HashMap<Pair<String, List<List<Pt>>>, MomentCheck>()
+    private val gridMemo = HashMap<List<List<Pt>>, FloorGrid>()
+
+    /**
+     * Checks the route to [seat] and back at [moment]. With [explain], a blocked route also carries
+     * the way the guest would go and its tightest point, for drawing. The plan search leaves
+     * [explain] off so it stays fast.
+     */
+    fun check(moment: Moment, seat: Chair, changes: List<ChairChange>, explain: Boolean = false): MomentCheck {
         val tucked = changes.filterIsInstance<ChairChange.KeepTucked>().map { it.chairId }.toSet()
         val shifts = changes.filterIsInstance<ChairChange.Shift>().associate { it.chairId to it.shiftCm }
         val polys = mutableListOf<List<Pt>>()
@@ -54,11 +62,22 @@ class DinnerSolver(private val room: Room, private val guest: GuestProfile, priv
             val m = if (ch.id in tucked) Moment.SEATED else moment
             polys.add(chairFootprint(ch, m, shifts[ch.id] ?: 0.0))
         }
-        val grid = FloorGrid(room, guest, cellCm)
-        grid.block(polys)
+        val grid = gridMemo.getOrPut(polys) { FloorGrid(room, guest, cellCm).also { it.block(polys) } }
+        // Arrival and Seated share one layout, and so do Mid-meal and Return.
+        val memoKey = seat.id to polys
+        if (!explain) memo[memoKey]?.let { return it.copy(moment = moment) }
         val approach = approachPoint(seat, grid)
-            ?: return MomentCheck(moment, noRoute, noRoute)
-        return MomentCheck(moment, grid.route(room.entrance, approach), grid.route(approach, room.entrance))
+        if (!explain) {
+            val result = if (approach == null) MomentCheck(moment, noRoute, noRoute)
+            else MomentCheck(moment, grid.route(room.entrance, approach), grid.route(approach, room.entrance))
+            memo[memoKey] = result
+            return result
+        }
+        val away = rotate(Pt(0.0, 1.0), seat.facingDeg)
+        val back = seat.depthCm / 2 + guest.widthCm / 2
+        val stop = approach ?: Pt(seat.centre.x + away.x * back, seat.centre.y + away.y * back)
+        fun go(a: Pt, b: Pt): RouteResult = grid.route(a, b).let { if (it.found || it.path.isNotEmpty()) it else grid.blockedRoute(a, b) }
+        return MomentCheck(moment, go(room.entrance, stop), go(stop, room.entrance))
     }
 
     /**
