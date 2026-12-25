@@ -492,7 +492,8 @@ private fun ModelWindow() {
                 if (state.whyOpen) {
                     // One short line, so the panel stays low enough that the back chair labels stay in view.
                     val names = state.recommendedTucks().joinToString(", ")
-                    val why = "All 16 layouts with fewer changes failed. Tucking " + names + " opens all four moments. Sliding A3 20 cm clears the door turn."
+                    val last = if (state.a3SlideCm != 0.0) "A3 moved 20 cm left \u00b7 11 cm spare." else "Slide A3 20 cm left \u00b7 13.5 cm short."
+                    val why = "All 16 layouts with fewer changes failed. Tucking " + names + " opens all four moments. " + last
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -500,8 +501,8 @@ private fun ModelWindow() {
                             .border(2.dp, Palette.navy, RoundedCornerShape(10.dp))
                             .padding(horizontal = 12.dp, vertical = 2.dp),
                     ) {
-                        BasicText(text = "Why three chairs?", style = TextStyle(color = Palette.navy, fontSize = 36.sp, fontWeight = FontWeight.Bold))
-                        BasicText(text = why, style = TextStyle(color = Palette.navy, fontSize = 36.sp))
+                        BasicText(text = "Why three chairs?", style = TextStyle(color = Palette.navy, fontSize = 46.sp, fontWeight = FontWeight.Bold))
+                        BasicText(text = why, style = TextStyle(color = Palette.navy, fontSize = 46.sp, fontWeight = FontWeight.Bold))
                     }
                 }
             }
@@ -700,58 +701,68 @@ private fun footprintPlate(parent: Entity, widthM: Float, depthM: Float): Entity
 
 
 private fun destinationPlate(parent: Entity): Entity {
-    val bmp = android.graphics.Bitmap.createBitmap(960, 560, android.graphics.Bitmap.Config.ARGB_8888)
+    // Flat floor mark: pale fill so it reads as a translucent outline, navy chair at the landing
+    // spot on the left, arrow from the current A3 spot on the right. No text on this plate.
+    val bmp = android.graphics.Bitmap.createBitmap(900, 520, android.graphics.Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(bmp)
-    canvas.drawColor(android.graphics.Color.WHITE)
+    canvas.drawColor(android.graphics.Color.rgb(236, 240, 246))
     val navy = android.graphics.Color.rgb(1, 31, 91)
-    val frame = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-    frame.color = navy
-    frame.style = android.graphics.Paint.Style.STROKE
-    frame.strokeWidth = 8f
-    canvas.drawRect(4f, 4f, 956f, 556f, frame)
-
-    val seat = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-    seat.color = android.graphics.Color.WHITE
-    seat.style = android.graphics.Paint.Style.FILL
+    val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    fill.color = android.graphics.Color.rgb(214, 222, 236)
+    fill.style = android.graphics.Paint.Style.FILL
     val border = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     border.color = navy
     border.style = android.graphics.Paint.Style.STROKE
-    border.strokeWidth = 22f
-    canvas.drawRoundRect(150f, 100f, 430f, 168f, 16f, 16f, seat)
-    canvas.drawRoundRect(150f, 100f, 430f, 168f, 16f, 16f, border)
-    canvas.drawRoundRect(130f, 168f, 450f, 430f, 22f, 22f, seat)
-    canvas.drawRoundRect(130f, 168f, 450f, 430f, 22f, 22f, border)
-
-    val ghost = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-    ghost.color = navy
-    ghost.style = android.graphics.Paint.Style.STROKE
-    ghost.strokeWidth = 10f
-    canvas.drawRoundRect(700f, 190f, 900f, 410f, 18f, 18f, ghost)
+    border.strokeWidth = 26f
+    canvas.drawRoundRect(70f, 40f, 330f, 120f, 16f, 16f, fill)
+    canvas.drawRoundRect(70f, 40f, 330f, 120f, 16f, 16f, border)
+    canvas.drawRoundRect(50f, 120f, 350f, 470f, 22f, 22f, fill)
+    canvas.drawRoundRect(50f, 120f, 350f, 470f, 22f, 22f, border)
 
     val arrow = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     arrow.color = navy
     arrow.style = android.graphics.Paint.Style.FILL
-    canvas.drawRect(500f, 278f, 690f, 322f, arrow)
+    canvas.drawRect(470f, 270f, 820f, 330f, arrow)
     val head = android.graphics.Path()
-    head.moveTo(455f, 300f)
-    head.lineTo(530f, 236f)
-    head.lineTo(530f, 364f)
+    head.moveTo(380f, 300f)
+    head.lineTo(490f, 210f)
+    head.lineTo(490f, 390f)
     head.close()
     canvas.drawPath(head, arrow)
-
-    val text = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-    text.color = navy
-    text.typeface = android.graphics.Typeface.DEFAULT_BOLD
-    text.textAlign = android.graphics.Paint.Align.CENTER
-    text.textSize = 64f
-    canvas.drawText("A3 here", 260f, 70f, text)
-    text.textSize = 56f
-    canvas.drawText("← 20 cm left", 690f, 520f, text)
 
     val mat = UnlitMaterial.create(BlendingMode.OPAQUE)
     mat.setBaseColor(Color4.fromSRGBHex("#FFFFFF"))
     mat.setBaseColorTexture(TextureResource.create(bmp))
-    val plate = ModelEntity(MeshResource.createPlane(0.30f, 0.175f, 0.004f), mat)
+    // About 78 cm by 45 cm on the model, covering the landing spot and the current A3 spot.
+    val plate = ModelEntity(MeshResource.createPlane(0.100f, 0.058f, 0.002f), mat)
+    plate.setName("make-room-label")
+    check(parent.addChild(plate))
+    return plate
+}
+
+private fun slideCallout(parent: Entity): Entity {
+    val bmp = android.graphics.Bitmap.createBitmap(640, 220, android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bmp)
+    canvas.drawColor(android.graphics.Color.WHITE)
+    val navy = android.graphics.Color.rgb(1, 31, 91)
+    val border = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    border.color = navy
+    border.style = android.graphics.Paint.Style.STROKE
+    border.strokeWidth = 10f
+    canvas.drawRect(5f, 5f, 635f, 215f, border)
+    val text = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    text.color = navy
+    text.typeface = android.graphics.Typeface.DEFAULT_BOLD
+    text.isFakeBoldText = true
+    text.textAlign = android.graphics.Paint.Align.CENTER
+    text.textSize = 78f
+    canvas.drawText("A3 here", 320f, 92f, text)
+    text.textSize = 70f
+    canvas.drawText("\u2190 20 cm left", 320f, 180f, text)
+    val mat = UnlitMaterial.create(BlendingMode.OPAQUE)
+    mat.setBaseColor(Color4.fromSRGBHex("#FFFFFF"))
+    mat.setBaseColorTexture(TextureResource.create(bmp))
+    val plate = ModelEntity(MeshResource.createPlane(0.20f, 0.069f, 0.004f), mat)
     plate.setName("make-room-label")
     check(parent.addChild(plate))
     return plate
@@ -1602,6 +1613,56 @@ private fun updateChairs(
     private val baseScales = mutableMapOf<Entity, Vector3>()
     private var b3Leader: Entity? = null
     private val slidePieces = mutableListOf<Entity>()
+
+    private var pinchLayer: Entity? = null
+
+    /** Red blocked stretch and an X at the pinch, drawn above the route so they stay visible. */
+    private fun updatePinchMark(content: SpatialViewContent, scene: SceneSnapshot) {
+        dropLayer(pinchLayer)
+        pinchLayer = null
+        if (scene.check.ok) return
+        val leg = scene.blockedLeg() ?: return
+        val pinch = leg.pinch ?: return
+        val path = leg.path
+        if (path.size < 2) return
+        val layer = Entity()
+        val red = solid("#990000")
+        val m = METRES_PER_CM
+        var best = 0
+        var bestD = Double.MAX_VALUE
+        for (i in path.indices) {
+            val d = kotlin.math.hypot(path[i].x - pinch.x, path[i].y - pinch.y)
+            if (d < bestD) { bestD = d; best = i }
+        }
+        val lo = maxOf(0, best - 3)
+        val hi = minOf(path.lastIndex, best + 3)
+        for (i in lo until hi) {
+            val a = path[i]
+            val b = path[i + 1]
+            val len = kotlin.math.hypot(b.x - a.x, b.y - a.y)
+            if (len < 0.5) continue
+            val mid = Pt((a.x + b.x) / 2.0, (a.y + b.y) / 2.0)
+            box(
+                parent = layer,
+                paint = red,
+                centre = positionOf(mid, 8.0),
+                size = modelVector(len * m, 2.2 * m, 16.0 * m),
+                yaw = Math.toDegrees(kotlin.math.atan2(b.y - a.y, b.x - a.x)),
+            )
+        }
+        for (ang in listOf(45.0, -45.0)) {
+            box(
+                parent = layer,
+                paint = red,
+                centre = positionOf(pinch, 12.0),
+                size = modelVector(28.0 * m, 3.0 * m, 5.0 * m),
+                yaw = ang,
+            )
+        }
+        pinchLayer = layer
+        placeLayer(content, layer)
+    }
+
     private var slideLayer: Entity? = null
     private var fadedLegs = false
     private var blockLayer: Entity? = null
@@ -1636,16 +1697,33 @@ private fun updateChairs(
         val to = Pt(from.x + side.x * 20.0, from.y + side.y * 20.0)
 
         val layer = Entity()
-        chairs["A3"]?.label?.editPose { scaleVector = Vector3(0.001f, 0.001f, 0.001f) }
-        chairs["A2"]?.label?.editPose { scaleVector = Vector3(0.001f, 0.001f, 0.001f) }
-        // One opaque textured plate, drawn the same way as the door-turn plate
-        // and the "A3 here" label. The chair outline, arrow and both captions
-        // are painted into the bitmap.
+        // Keep A2 and A3 labels visible. The destination is a flat plate on the floor.
         val mark = destinationPlate(layer)
-        val mid = Pt((from.x + to.x) / 2.0 - 10.0, (from.y + to.y) / 2.0 + 78.0)
+        val mid = Pt((from.x + to.x) / 2.0, (from.y + to.y) / 2.0)
         mark.editPose {
-            position = positionOf(mid, 150.0)
+            position = positionOf(mid, 4.0)
+            eulerAngles = EulerAngles(modelAngle(-90.0), 0f, 0f)
             scaleVector = Vector3(1f, 1f, 1f)
+        }
+        val call = slideCallout(layer)
+        // Left of the table, clear of the B row.
+        val callAt = Pt(from.x - 150.0, from.y + 40.0)
+        call.editPose {
+            position = positionOf(callAt, 55.0)
+            scaleVector = Vector3(1f, 1f, 1f)
+        }
+        val leadFrom = Pt(to.x - 24.0, to.y)
+        val leadTo = Pt(callAt.x + 70.0, callAt.y)
+        val leadLen = kotlin.math.hypot(leadTo.x - leadFrom.x, leadTo.y - leadFrom.y)
+        if (leadLen > 1.0) {
+            val leadMid = Pt((leadFrom.x + leadTo.x) / 2.0, (leadFrom.y + leadTo.y) / 2.0)
+            box(
+                parent = layer,
+                paint = solid("#011F5B"),
+                centre = positionOf(leadMid, 8.0),
+                size = modelVector(3.0 * METRES_PER_CM, 1.5 * METRES_PER_CM, leadLen * METRES_PER_CM),
+                yaw = Math.toDegrees(kotlin.math.atan2(leadTo.x - leadFrom.x, -(leadTo.y - leadFrom.y))),
+            )
         }
         slideLayer = layer
         placeLayer(content, layer)
@@ -1816,6 +1894,7 @@ fun show(
         }
     }
     updateTurnRing(content, door, doorTurnCm, turnNeedCm, whyOpen)
+    updatePinchMark(content, scene)
     updateSlideHint(content, scene, slideHint)
     updateBlockedBend(content, scene, guestWidthCm, turnNeedCm)
     lastPreview = preview
