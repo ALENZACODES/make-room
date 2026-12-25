@@ -1463,11 +1463,12 @@ private fun updateChairs(
         val r = Math.toRadians(a3.chair.facingDeg)
         val side = Pt(kotlin.math.cos(r), kotlin.math.sin(r))
         val from = a3.centre
-        val to = Pt(from.x + side.x * 20.0, from.y + side.y * 20.0 - 55.0)
-        val ghost = solid("#697E99")
-        val up = 190.0
-        box(parent = layer, paint = ghost, centre = positionOf(to, up), size = modelVector(46.0 * m, 8.0 * m, 44.0 * m), yaw = 0.0)
-        val edgePaint = solid("#011F5B")
+        val to = Pt(from.x + side.x * 20.0, from.y + side.y * 20.0 - 20.0)
+        val ghost = solid("#011F5B")
+        val up = 250.0
+        box(parent = layer, paint = ghost, centre = positionOf(to, up), size = modelVector(62.0 * m, 10.0 * m, 58.0 * m), yaw = 0.0)
+        val edgePaint = solid("#FFFFFF")
+        val arrowPaint = solid("#011F5B")
         for ((ox, oz, sx, sz) in listOf(
             listOf(0.0, 22.0, 52.0, 7.0),
             listOf(0.0, -22.0, 52.0, 7.0),
@@ -1485,7 +1486,7 @@ private fun updateChairs(
         val len = kotlin.math.hypot(dx, dy)
         if (len > 1.0) {
             val mid = Pt((start.x + end.x) / 2.0, (start.y + end.y) / 2.0)
-            box(parent = layer, paint = edgePaint, centre = positionOf(mid, up), size = modelVector(16.0 * m, 8.0 * m, len * m), yaw = Math.toDegrees(kotlin.math.atan2(dx, -dy)))
+            box(parent = layer, paint = arrowPaint, centre = positionOf(mid, up), size = modelVector(16.0 * m, 8.0 * m, len * m), yaw = Math.toDegrees(kotlin.math.atan2(dx, -dy)))
             val ux = dx / len
             val uy = dy / len
             for (sgn in listOf(-1.0, 1.0)) {
@@ -1493,7 +1494,7 @@ private fun updateChairs(
                 val hx = -ux * kotlin.math.cos(ang) - uy * kotlin.math.sin(ang)
                 val hy = ux * kotlin.math.sin(ang) - uy * kotlin.math.cos(ang)
                 val tip = Pt(end.x + hx * 7.0, end.y + hy * 7.0)
-                box(parent = layer, paint = edgePaint, centre = positionOf(tip, up), size = modelVector(7.0 * m, 4.0 * m, 16.0 * m), yaw = Math.toDegrees(kotlin.math.atan2(hx, -hy)))
+                box(parent = layer, paint = arrowPaint, centre = positionOf(tip, up), size = modelVector(7.0 * m, 4.0 * m, 16.0 * m), yaw = Math.toDegrees(kotlin.math.atan2(hx, -hy)))
             }
         }
         val tag = labelPlate(layer, "20 cm", true)
@@ -1526,13 +1527,13 @@ private fun updateChairs(
         val need = if (leg.blockedByTurn) turnNeedCm else guestWidthCm
         val tag = widePlate(layer, "Blocked · " + cm1(have) + " cm", "", true)
         // y grows away from the entrance, toward the back of the view. Put the label in front of the bend.
-        val at = Pt(p.x - 210.0, p.y - 210.0)
+        val at = Pt(p.x + 150.0, p.y - 70.0)
         tag.editPose {
             position = positionOf(at, 80.0)
             scaleVector = Vector3(0.85f, 0.85f, 0.85f)
         }
-        val leadFrom = Pt(p.x - radius, p.y)
-        val leadTo = Pt(at.x + 0.11 / METRES_PER_CM, at.y)
+        val leadFrom = Pt(p.x + radius, p.y)
+        val leadTo = Pt(at.x - 0.09 / METRES_PER_CM, at.y)
         val ll = kotlin.math.hypot(leadTo.x - leadFrom.x, leadTo.y - leadFrom.y)
         if (ll > 1.0) {
             box(
@@ -1624,7 +1625,7 @@ fun show(
         for ((id, node) in chairs) {
             val dx = when (id) {
                 // After the slide, keep A3 IN over the chair itself.
-                "A3" -> if (slid != 0.0) 0.0 else 16.0
+                "A3" -> if (slid != 0.0) 48.0 else 16.0
                 // B3 IN sits left of B3, clear of A3 IN.
                 "B3" -> if (scene.chairs.firstOrNull { it.chair.id == "B3" }?.keptTucked == true) -88.0 else 0.0
                 else -> 0.0
