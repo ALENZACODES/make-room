@@ -289,5 +289,18 @@ class ChairHitTest {
     fun testB3() {
         verifyChair("B3")
     }
-}
 
+    @Test
+    fun a3AndB3NearestChairWins() {
+        val snapshot = dinner.snapshot(Moment.MID_MEAL, "B2", emptyList(), false)
+        val zones = snapshot.chairHitZones()
+        val a3 = zones.first { it.id == "A3" }.centre
+        val b3 = zones.first { it.id == "B3" }.centre
+        val nearA3 = Pt(a3.x, a3.y + (b3.y - a3.y) * 0.10)
+        val nearB3 = Pt(b3.x, b3.y - (b3.y - a3.y) * 0.10)
+        check(chairHitAt(zones, a3) == "A3")
+        check(chairHitAt(zones, b3) == "B3")
+        check(chairHitAt(zones, nearA3) == "A3") { "point nearer A3 picked " + chairHitAt(zones, nearA3) }
+        check(chairHitAt(zones, nearB3) == "B3") { "point nearer B3 picked " + chairHitAt(zones, nearB3) }
+    }
+}

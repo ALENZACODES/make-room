@@ -81,7 +81,7 @@ const val MOVE_SHEET_WINDOW = "MoveSheetWindow"
 
 private const val MODEL_WINDOW = "ModelWindow"
 
-private const val MODEL_SCALE = 0.1
+private const val MODEL_SCALE = 0.19
 private const val METRES_PER_CM = MODEL_SCALE / 100.0
 
 // Change this only if the device expects radians.
@@ -96,9 +96,9 @@ internal fun SpatialAppScope.registerModelWindow() {
         form = Form.Volumetric,
         properties = {
             defaultSize = WindowContainerSize(
-                0.6f,
-                0.6f,
-                0.6f,
+                1.0f,
+                1.0f,
+                1.0f,
                 LengthUnit.Meters,
             )
 
@@ -130,6 +130,8 @@ private fun ModelWindow() {
 
     val close: () -> Unit = {
         android.util.Log.i("MakeRoomTap", "Volume close requested")
+        // Bring the Room panel back before this window closes, so the app stays open.
+        navigator.openWindowContainer("RoomWindow")
         navigator.closeWindowContainer()
     }
 
@@ -147,7 +149,7 @@ private fun ModelWindow() {
         }
 
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().padding(bottom = 36.dp),
         ) {
             Box(
                 modifier = Modifier
@@ -206,11 +208,20 @@ private fun ModelWindow() {
                                     TargetEntity.any(),
                                 ) { tap ->
                                     val hit = tap.targetEntity
+                                    android.util.Log.i(
+                                        "MakeRoomTap",
+                                        "Spatial tap position=" + tap.position,
+                                    )
 
                                     android.util.Log.i(
                                         "MakeRoomTap",
                                         "Spatial tap hit=" + hit?.getName() +
                                             " closePad=" + model.isClosePad(hit),
+                                    )
+                                    val pose = hit?.components?.get(TransformComponent::class.java)
+                                    android.util.Log.i(
+                                        "MakeRoomTap",
+                                        "Spatial hit pose=" + pose?.position + " parent=" + hit?.getParent()?.getName(),
                                     )
 
                                     if (model.isClosePad(hit)) {
@@ -241,6 +252,17 @@ private fun ModelWindow() {
             }
 
             val issue = scene.blockedLeg()
+            val best = state.result?.best
+            if (!state.solving && best != null) {
+                val moves = best.peopleAsked
+                BasicText(
+                    text = "Recommended plan: " + moves + " chairs tucked. No plan with fewer opens every moment.",
+                    modifier = Modifier
+                        .background(Palette.white, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    style = TextStyle(color = Palette.navy, fontSize = 16.sp, fontWeight = FontWeight.Bold),
+                )
+            }
 
             if (!state.solving && issue?.pinch != null) {
                 BasicText(
@@ -314,26 +336,6 @@ private fun ModelWindow() {
                     )
                 }
 
-                BasicText(
-                    text = "× Close",
-                    modifier = Modifier
-                        .background(
-                            Palette.red,
-                            RoundedCornerShape(12.dp),
-                        )
-                        .clickable {
-                            close()
-                        }
-                        .padding(
-                            horizontal = 18.dp,
-                            vertical = 14.dp,
-                        ),
-                    style = TextStyle(
-                        color = Palette.white,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                )
             }
         }
     }
@@ -376,6 +378,8 @@ private class ChairNode(
 
     var hitZone: ChairHitZone? = null
     var hitEntity: Entity? = null
+    var label: Entity? = null
+    var labelText: String = ""
 }
 
 
@@ -465,6 +469,30 @@ fun isClosePad(hit: Entity?): Boolean {
 }
 
 
+
+private fun labelPlate(parent: Entity, text: String, tucked: Boolean): Entity {
+    val bmp = android.graphics.Bitmap.createBitmap(128, 64, android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bmp)
+    canvas.drawColor(if (tucked) android.graphics.Color.rgb(1, 31, 91) else android.graphics.Color.WHITE)
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    paint.color = if (tucked) android.graphics.Color.WHITE else android.graphics.Color.rgb(1, 31, 91)
+    paint.textSize = 40f
+    paint.isFakeBoldText = true
+    paint.textAlign = android.graphics.Paint.Align.CENTER
+    canvas.drawText(text, 64f, 46f, paint)
+    val mat = UnlitMaterial.create(BlendingMode.TRANSPARENT)
+    mat.setBaseColorTexture(TextureResource.create(bmp))
+    val plate = ModelEntity(MeshResource.createPlane(0.075f, 0.038f, 0.004f), mat)
+    plate.setName("make-room-label")
+    plate.editPose {
+        position = Vector3(0f, (H.BACK_TOP_CM * METRES_PER_CM * 1.25).toFloat(), 0.02f)
+        eulerAngles = EulerAngles(0f, 0f, 0f)
+        scaleVector = Vector3(1f, 1f, 1f)
+    }
+    check(parent.addChild(plate))
+    return plate
+}
+
 private fun addClosePad(
     content: SpatialViewContent,
 ) {
@@ -487,10 +515,10 @@ private fun addClosePad(
     pad.setName("make-room-close")
 
     pad.editPose {
-        // Below the button row, so the pad does not cover the chair buttons.
+        // To the right of the button row, so the pad does not cover the chair buttons.
         position = Vector3(
-            0f,
-            -0.330f,
+            0.34f,
+            -0.30f,
             0.245f,
         )
 
@@ -721,6 +749,7 @@ private fun addClosePad(
 
             val node = ChairNode(group, finish)
             chairs[id] = node
+            node.label = labelPlate(group, id, false)
             targets[group] = id
 
             val partIds = listOf(
@@ -941,6 +970,16 @@ private fun updateChairs(
             node.tint = tint
         }
 
+        val labelText = if (placement.keptTucked) id + " IN" else id
+        if (node.labelText != labelText) {
+            node.label?.let { oldLabel ->
+                node.parent.removeChild(oldLabel)
+                oldLabel.destroy(false)
+            }
+            node.label = labelPlate(node.parent, labelText, placement.keptTucked)
+            node.labelText = labelText
+        }
+
         syncChairHitEntity(
             content = content,
             node = node,
@@ -1066,9 +1105,16 @@ fun show(
         val sn = Math.sin(a).toFloat()
         val base = saved.first
         val baseRot = saved.second
-        pose.position = Vector3(base.x, base.y * c - base.z * sn, base.y * sn + base.z * c)
+        val lift = if (piece.getName() == "make-room-close" || piece.getParent()?.getName() == "make-room-close") 0f else 0.10f
+        pose.position = Vector3(base.x, base.y * c - base.z * sn + lift, base.y * sn + base.z * c)
         pose.eulerAngles = EulerAngles(baseRot.pitch + modelAngle(50.0), baseRot.yaw, baseRot.roll)
         piece.components.set(pose)
+    }
+
+    for ((id, node) in chairs) {
+        val hp = node.hitEntity?.components?.get(TransformComponent::class.java)?.position
+        val cp = node.parent.components.get(TransformComponent::class.java)?.position
+        android.util.Log.i("MakeRoomTap", "Chair " + id + " centre=" + node.centre + " chairPose=" + cp + " hitPose=" + hp + " zone=" + node.hitZone)
     }
 
     lastScene = scene
@@ -1094,9 +1140,10 @@ fun show(
         val a = Math.toRadians(50.0)
         val c = Math.cos(a).toFloat()
         val sn = Math.sin(a).toFloat()
+        val lift = if (piece.getName() == "make-room-close") 0f else 0.10f
         pose.position = Vector3(
             base.x,
-            base.y * c - base.z * sn,
+            base.y * c - base.z * sn + lift,
             base.y * sn + base.z * c,
         )
         pose.eulerAngles = EulerAngles(
