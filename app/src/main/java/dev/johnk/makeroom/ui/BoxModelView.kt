@@ -161,7 +161,7 @@ fun BoxModelView(
     }
 
     var zoom by remember(room.id) {
-        mutableStateOf(1.12)
+        mutableStateOf(1.45)
     }
 
     val transition = updateTransition(
@@ -323,7 +323,7 @@ fun BoxModelView(
                 ) {
                     yaw = normaliseYaw(yawDeg)
                     pitch = pitchDeg.coerceIn(18.0, 80.0)
-                    zoom = 1.12
+                    zoom = 1.45
                 }
 
                 CameraButton(

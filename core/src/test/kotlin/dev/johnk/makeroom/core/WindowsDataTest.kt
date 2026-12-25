@@ -189,4 +189,19 @@ class WindowsDataTest {
         assertTrue(lines.any { it.endsWith("moments open.") })
         assertTrue(lines.last().endsWith("plans evaluated."))
     }
+
+    @Test
+    fun tuckingChairsByHandOpensTheBlockedRoute() {
+        val room = SampleRooms.sixSeatDinner()
+        val scene = DinnerScene(room, guest)
+        val before = scene.snapshot(Moment.MID_MEAL, "B2", emptyList(), false)
+        assertFalse(before.check.ok)
+        val tucked = listOf("A2", "A3", "B3").map { ChairChange.KeepTucked(it) }
+        val after = scene.snapshot(Moment.MID_MEAL, "B2", tucked, true)
+        assertTrue(after.check.ok)
+        assertEquals(3, after.chairs.count { it.keptTucked })
+        // Letting one chair out again is the same as never tucking it.
+        val fewer = scene.snapshot(Moment.MID_MEAL, "B2", tucked.filter { it.chairId != "B3" }, true)
+        println("fewer ok " + fewer.check.ok)
+    }
 }

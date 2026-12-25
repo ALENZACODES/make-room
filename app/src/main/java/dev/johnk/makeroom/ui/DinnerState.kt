@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import android.os.Handler
 import android.os.Looper
+import dev.johnk.makeroom.core.ChairChange
 import dev.johnk.makeroom.core.DinnerResult
 import dev.johnk.makeroom.core.DinnerScene
 import dev.johnk.makeroom.core.DinnerSolver
@@ -133,6 +134,7 @@ object DinnerState {
     fun chooseRoom(index: Int) {
         if (index == roomIndex || index !in rooms.indices) return
         roomIndex = index
+        handTucked = emptySet()
         seatId = room.chairs.firstOrNull { it.id == "B2" }?.id ?: room.chairs.first().id
         showPlan = false
         recompute()
@@ -143,6 +145,7 @@ object DinnerState {
         advanceIntro(0)
         seatId = id
         showPlan = false
+        handTucked = emptySet()
         recompute()
     }
 
@@ -177,17 +180,36 @@ object DinnerState {
         recompute()
     }
 
+    /** Chairs the user tucked in by tapping them on the flat map. */
+    var handTucked by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    /** Tucks a chair in, or lets it out again, and redraws the route for the current seat. */
+    fun toggleTucked(id: String) {
+        if (id == seatId || room.chairs.none { it.id == id }) return
+        handTucked = if (id in handTucked) handTucked - id else handTucked + id
+    }
+
     private var sceneCache: Pair<String, SceneSnapshot>? = null
     private val scenes = HashMap<String, DinnerScene>()
 
     /** The drawn scene for the current state. Kept until the state changes, so windows share one build. */
     @Synchronized
+    /** The drawn scene for [m], with the same plan or hand-tucked chairs as the current moment. */
+    fun sceneFor(m: Moment): SceneSnapshot {
+        val base = if (showPlan) result?.best?.changes ?: emptyList() else emptyList()
+        val changes = base.filterNot { it.chairId in handTucked } + handTucked.sorted().map { ChairChange.KeepTucked(it) }
+        val scene = scenes.getOrPut(room.id + guest) { DinnerScene(room, guest) }
+        return scene.snapshot(m, seatId, changes, (showPlan && result?.best != null) || handTucked.isNotEmpty())
+    }
+
     fun scene(): SceneSnapshot {
-        val changes = if (showPlan) result?.best?.changes ?: emptyList() else emptyList()
+        val base = if (showPlan) result?.best?.changes ?: emptyList() else emptyList()
+        val changes = base.filterNot { it.chairId in handTucked } + handTucked.sorted().map { ChairChange.KeepTucked(it) }
         val key = listOf(room.id, guest, seatId, moment, showPlan, changes).toString()
         sceneCache?.let { if (it.first == key) return it.second }
         val scene = scenes.getOrPut(room.id + guest) { DinnerScene(room, guest) }
-        val snap = scene.snapshot(moment, seatId, changes, showPlan && result?.best != null)
+        val snap = scene.snapshot(moment, seatId, changes, (showPlan && result?.best != null) || handTucked.isNotEmpty())
         sceneCache = key to snap
         return snap
     }

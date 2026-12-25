@@ -859,7 +859,7 @@ fun RoomWindow(modifier: Modifier = Modifier) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Moment.entries.forEach { m ->
                 val plan = if (state.showPlan) state.result?.best else state.result?.current
-                val check = plan?.checks?.firstOrNull { it.moment == m }
+                val check = if (state.handTucked.isNotEmpty()) state.sceneFor(m).check else plan?.checks?.firstOrNull { it.moment == m }
                 val word = when {
                     check == null -> ""
                     check.ok -> " open"
@@ -909,7 +909,10 @@ fun RoomWindow(modifier: Modifier = Modifier) {
                     scene = scene,
                     guestWidthCm = state.guest.widthCm,
                     mode = mode,
-                    onBoxTap = { state.chooseSeat(it) },
+                    onBoxTap = { id ->
+                        // On the flat map, tapping another chair tucks it in or lets it out.
+                        if (state.view == RoomView.FLAT && id != state.seatId) state.toggleTucked(id) else state.chooseSeat(id)
+                    },
                     modifier = Modifier.fillMaxSize(),
                     yawDeg = 35.0,
                     pitchDeg = 35.0,
@@ -973,7 +976,7 @@ private fun Legend(view: RoomView, scene: dev.johnk.makeroom.core.SceneSnapshot,
     Body("Pale red floor: the guest does not fit there.")
     if (blocked) {
         Body("Red line and red band: the way the guest would go where it does not fit.")
-        Body("Faint reddish strokes across the band beside B3: thin lines on the floor at the corner of the route. They are not part of the route or the dimension line.")
+        Body("Short red marks across the band beside B3: short stretches where the drawn corner of the route crosses floor the guest cannot use.")
         Body("Red dimension line: the narrowest gap, with its width.")
     }
     Body("Dark navy chair: the guest's seat.")
@@ -1034,10 +1037,6 @@ fun TimelineWindow(modifier: Modifier = Modifier) {
             Text("Working out the plan for seat " + state.seatId + "...", style = PicoTheme.typography.titleMedium)
         } else {
             TimelineTable(result)
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PlanButton(if (state.showPlan) "Showing the plan" else "Show the plan", state.showPlan) { state.setPlanShown(!state.showPlan) }
         }
     }
 }
