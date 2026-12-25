@@ -157,7 +157,7 @@ private fun ModelWindow() {
         }
 
         BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(bottom = 8.dp)) {
-        val lockedModelHeight = (maxHeight - (if (state.whyOpen) 1220.dp else 876.dp)).coerceAtLeast(200.dp)
+        val lockedModelHeight = (maxHeight - 876.dp).coerceAtLeast(200.dp)
         Column(
             modifier = Modifier.fillMaxSize(),
         ) {
@@ -287,7 +287,7 @@ private fun ModelWindow() {
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(if (state.whyOpen) 4.dp else 16.dp))
             val issue = scene.blockedLeg()
             val best = state.result?.best
             val moves = best?.peopleAsked ?: 0
@@ -295,7 +295,7 @@ private fun ModelWindow() {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(if (state.whyOpen) 1180.dp else 860.dp)
+                    .height(860.dp)
                     .padding(horizontal = 10.dp, vertical = 2.dp)
                     .background(Palette.white, RoundedCornerShape(12.dp))
                     .padding(horizontal = 14.dp, vertical = 4.dp),
@@ -408,7 +408,7 @@ private fun ModelWindow() {
                 for (rowChairs in rows) {
                     // Own row, separated from Back to Room so a selector tap cannot close the window.
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = if (state.whyOpen) 4.dp else 14.dp, bottom = if (state.whyOpen) 2.dp else 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         for (placement in rowChairs) {
@@ -438,14 +438,14 @@ private fun ModelWindow() {
                         text = if (state.previewPlan) "Hide preview" else "Preview moves",
                         modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(50.dp)).background(Palette.white, RoundedCornerShape(50.dp)).clickable {
                             state.setPreview(!state.previewPlan)
-                        }.padding(horizontal = 14.dp, vertical = 6.dp),
+                        }.padding(horizontal = 14.dp, vertical = if (state.whyOpen) 1.dp else 6.dp),
                         style = TextStyle(color = Palette.navy, fontSize = 57.sp, fontWeight = FontWeight.Bold),
                     )
                     if (!applied && planReady) BasicText(
                         text = if (remaining.size == 1) "Tuck " + remaining[0] else if (remaining.size == moves) "Apply all " + moves else "Apply remaining " + remaining.size,
                         modifier = Modifier.background(Palette.navy, RoundedCornerShape(50.dp)).clickable {
                             state.applyRecommended()
-                        }.padding(horizontal = 14.dp, vertical = 6.dp),
+                        }.padding(horizontal = 14.dp, vertical = if (state.whyOpen) 1.dp else 6.dp),
                         style = TextStyle(color = Palette.white, fontSize = 57.sp, fontWeight = FontWeight.Bold),
                     )
                     if (applied) {
@@ -453,7 +453,7 @@ private fun ModelWindow() {
                             text = if (state.previewPlan) "Hide moves" else if (state.a3SlideCm != 0.0) "Review solution" else "Review moves",
                             modifier = (if (state.a3SlideCm != 0.0 && !state.previewPlan) Modifier.background(Palette.navy, RoundedCornerShape(50.dp)) else Modifier.border(2.dp, Palette.navy, RoundedCornerShape(50.dp)).background(Palette.white, RoundedCornerShape(50.dp))).clickable {
                                 state.setPreview(!state.previewPlan)
-                            }.padding(horizontal = 14.dp, vertical = 6.dp),
+                            }.padding(horizontal = 14.dp, vertical = if (state.whyOpen) 1.dp else 6.dp),
                             style = TextStyle(color = if (state.a3SlideCm != 0.0 && !state.previewPlan) Palette.white else Palette.navy, fontSize = 57.sp, fontWeight = FontWeight.Bold),
                         )
                     }
@@ -462,7 +462,7 @@ private fun ModelWindow() {
                             text = if (state.a3SlideCm != 0.0) "Slide A3 back" else "Slide A3 20 cm",
                             modifier = (if (state.a3SlideCm != 0.0) Modifier.border(2.dp, Palette.navy, RoundedCornerShape(50.dp)).background(Palette.white, RoundedCornerShape(50.dp)) else Modifier.background(Palette.navy, RoundedCornerShape(50.dp))).clickable {
                                 state.toggleA3Slide()
-                            }.padding(horizontal = 14.dp, vertical = 6.dp),
+                            }.padding(horizontal = 14.dp, vertical = if (state.whyOpen) 1.dp else 6.dp),
                             style = TextStyle(color = if (state.a3SlideCm != 0.0) Palette.navy else Palette.white, fontSize = 57.sp, fontWeight = FontWeight.Bold),
                         )
                     }
@@ -473,18 +473,18 @@ private fun ModelWindow() {
                         text = "Undo",
                         modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(50.dp)).background(Palette.white, RoundedCornerShape(50.dp)).clickable {
                             state.undoTuck()
-                        }.padding(horizontal = 18.dp, vertical = 6.dp),
+                        }.padding(horizontal = 18.dp, vertical = if (state.whyOpen) 1.dp else 6.dp),
                         style = TextStyle(color = Palette.navy, fontSize = 57.sp, fontWeight = FontWeight.Bold),
                     )
                 }
                 BasicText(
                     text = if (state.whyOpen) "Hide why" else "Why three chairs?",
-                    modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(50.dp)).background(Palette.white, RoundedCornerShape(50.dp)).clickable { state.showWhy(!state.whyOpen) }.padding(horizontal = 14.dp, vertical = 6.dp),
+                    modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(50.dp)).background(Palette.white, RoundedCornerShape(50.dp)).clickable { state.showWhy(!state.whyOpen) }.padding(horizontal = 14.dp, vertical = if (state.whyOpen) 1.dp else 6.dp),
                     style = TextStyle(color = Palette.navy, fontSize = 57.sp, fontWeight = FontWeight.Bold),
                 )
                 BasicText(
                     text = "Back to Room",
-                    modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(50.dp)).background(Palette.white, RoundedCornerShape(50.dp)).clickable { close() }.padding(horizontal = 14.dp, vertical = 6.dp),
+                    modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(50.dp)).background(Palette.white, RoundedCornerShape(50.dp)).clickable { close() }.padding(horizontal = 14.dp, vertical = if (state.whyOpen) 1.dp else 6.dp),
                     style = TextStyle(color = Palette.navy, fontSize = 57.sp, fontWeight = FontWeight.Bold),
                 )
                 }
@@ -495,12 +495,12 @@ private fun ModelWindow() {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 6.dp)
+                            .padding(top = 2.dp)
                             .border(2.dp, Palette.navy, RoundedCornerShape(10.dp))
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                            .padding(horizontal = 12.dp, vertical = 2.dp),
                     ) {
-                        BasicText(text = "Why three chairs?", style = TextStyle(color = Palette.navy, fontSize = 45.sp, fontWeight = FontWeight.Bold))
-                        BasicText(text = why, style = TextStyle(color = Palette.navy, fontSize = 45.sp))
+                        BasicText(text = "Why three chairs?", style = TextStyle(color = Palette.navy, fontSize = 36.sp, fontWeight = FontWeight.Bold))
+                        BasicText(text = why, style = TextStyle(color = Palette.navy, fontSize = 36.sp))
                     }
                 }
             }
@@ -1548,7 +1548,9 @@ private fun updateChairs(
         dropLayer(slideLayer)
         slideLayer = null
         if (fadedLegs) {
-            val solidLeg = solid("#7D8A9A")
+            val solidLeg = UnlitMaterial.create(BlendingMode.OPAQUE).apply {
+                setBaseColor(Color4.fromSRGBHex("#7D8A9A"))
+            }
             for (id in listOf("A2", "A3")) {
                 chairs[id]?.legs?.forEach { leg ->
                     (leg as? ModelEntity)?.components?.set(
@@ -1566,22 +1568,16 @@ private fun updateChairs(
         val from = a3.centre
         val to = Pt(from.x + side.x * 20.0, from.y + side.y * 20.0)
 
-        // Destination footprint on the label path, which already draws: a navy outlined
-        // rectangle the size of A3, with a light fill and the words "A3 here".
-        val seatBox = scene.boxes(room, scale = MODEL_SCALE).firstOrNull { it.id == "A3" }
-        val footW = (seatBox?.sx ?: 0.046) 
-        val footD = (seatBox?.sz ?: 0.044)
-        // Same layer as the arrow label, which draws.
-
-        // The label path draws reliably, so the arrow is a bold navy "← 20 cm" label with a white outline.
         val layer = Entity()
-        val ghostPaint = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
-            setBaseColor(Color4.fromSRGBHex("#011F5B"))
-            setOpacity(0.35f)
+        // Transparent materials do not draw on this view, so the destination chair uses
+        // the opaque colour of navy #011F5B at 35% over the white table.
+        val ghostPaint = UnlitMaterial.create(BlendingMode.OPAQUE).apply {
+            setBaseColor(Color4.fromSRGBHex("#7D8FB3"))
         }
         val source = chairs["A3"]?.parent
         if (source != null) {
             val dest = positionOf(to, 0.0)
+            val origin = source.components.get(TransformComponent::class.java)?.position
             val dx = dest.x
             val dz = dest.z
             for (child in source.getChildren()) {
@@ -1589,16 +1585,16 @@ private fun updateChairs(
                 if (child.getName() == "make-room-label") continue
                 val copy = ModelEntity(mesh, ghostPaint)
                 copy.editPose {
-                    position = Vector3(pose.position.x + dx, pose.position.y, pose.position.z + dz)
+                    position = Vector3(pose.position.x + dx, pose.position.y + 0.012f, pose.position.z + dz)
                     scaleVector = pose.scaleVector
                     eulerAngles = pose.eulerAngles
                 }
                 check(layer.addChild(copy))
             }
         }
-        val fade = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
-            setBaseColor(Color4.fromSRGBHex("#7D8A9A"))
-            setOpacity(0.30f)
+        // Light grey, the look of the leg colour at about 30% over the table.
+        val fade = UnlitMaterial.create(BlendingMode.OPAQUE).apply {
+            setBaseColor(Color4.fromSRGBHex("#D8DCE1"))
         }
         for (id in listOf("A2", "A3")) {
             chairs[id]?.legs?.forEach { leg ->
@@ -1609,35 +1605,35 @@ private fun updateChairs(
         }
         fadedLegs = true
         val arrowPaint = solid("#011F5B")
-        val start = positionOf(Pt(from.x - 6.0, from.y - 62.0), 70.0)
-        val end = positionOf(Pt(to.x + 6.0, to.y - 62.0), 70.0)
-        val steps = 8
+        val start = positionOf(Pt(from.x, from.y - 48.0), 104.0)
+        val end = positionOf(Pt(to.x, to.y - 48.0), 104.0)
+        val steps = 10
         for (i in 0..steps) {
             val t = i.toFloat() / steps
             box(
                 parent = layer,
                 paint = arrowPaint,
                 centre = Vector3(start.x + (end.x - start.x) * t, start.y, start.z + (end.z - start.z) * t),
-                size = Vector3(0.008f, 0.006f, 0.008f),
+                size = Vector3(0.022f, 0.010f, 0.022f),
                 yaw = 0.0,
             )
         }
         box(
             parent = layer,
             paint = arrowPaint,
-            centre = Vector3(end.x + 0.012f, end.y, end.z),
-            size = Vector3(0.018f, 0.006f, 0.018f),
+            centre = Vector3(end.x - 0.012f, end.y, end.z),
+            size = Vector3(0.028f, 0.008f, 0.028f),
             yaw = 45.0,
         )
         val here = arrowLabel(layer, "A3 here")
         here.editPose {
-            position = positionOf(Pt(to.x - 150.0, to.y - 40.0), 86.0)
-            scaleVector = Vector3(1.0f, 0.9f, 1f)
+            position = positionOf(Pt(to.x + 8.0, to.y + 92.0), 128.0)
+            scaleVector = Vector3(0.72f, 0.72f, 1f)
         }
         val tag = arrowLabel(layer, "← 20 cm left")
         tag.editPose {
-            position = positionOf(Pt(to.x - 150.0, to.y - 78.0), 86.0)
-            scaleVector = Vector3(1.35f, 0.95f, 1f)
+            position = positionOf(Pt(from.x + 10.0, from.y - 95.0), 90.0)
+            scaleVector = Vector3(1.05f, 0.85f, 1f)
         }
         slideLayer = layer
         placeLayer(content, layer)
