@@ -3,6 +3,11 @@ package dev.johnk.makeroom.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import com.pico.spatial.ui.platform.resize.VolumeBasePanelType
+import dev.johnk.makeroom.core.ModelHeights as H
+import dev.johnk.makeroom.core.ChairHitZone
+import dev.johnk.makeroom.core.chairHitZones
+import dev.johnk.makeroom.core.resolveChairHit
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -45,7 +50,6 @@ import com.pico.spatial.ui.foundation.gesture.TargetEntity
 import com.pico.spatial.ui.foundation.gesture.detectSpatialTapGesture
 import com.pico.spatial.ui.platform.LengthUnit
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
@@ -83,6 +87,9 @@ private const val METRES_PER_CM = MODEL_SCALE / 100.0
 // Change this only if the device expects radians.
 private const val USE_DEGREES = true
 
+/** True while the volumetric model window is composed. */
+private var modelWindowMounted by mutableStateOf(false)
+
 internal fun SpatialAppScope.registerModelWindow() {
     WindowContainer(
         id = MODEL_WINDOW,
@@ -94,127 +101,234 @@ internal fun SpatialAppScope.registerModelWindow() {
                 0.6f,
                 LengthUnit.Meters,
             )
+
             enableMaterialBackground = false
+
+            defaultVolumeBasePanelType =
+                VolumeBasePanelType.None
         },
     ) {
         ModelWindow()
     }
 }
 
+
 @Composable
 private fun ModelWindow() {
     val navigator = LocalSpatialNavigator.current
+    val context = LocalContext.current
+
     val state = DinnerState
     val room = state.room
     val scene = state.scene()
     val guestWidthCm = state.guest.widthCm
-    val select: (String) -> Unit = { state.chooseSeat(it) }
+
+    val toggle: (String) -> Unit = { id ->
+        DinnerState.toggleTucked(id)
+    }
+
+    val close: () -> Unit = {
+        navigator.closeWindowContainer()
+    }
+
+    DisposableEffect(Unit) {
+        modelWindowMounted = true
+
+        onDispose {
+            modelWindowMounted = false
+        }
+    }
 
     key(room) {
-        val canvas = remember { mutableStateOf(false) }
+        var canvas by remember {
+            mutableStateOf(false)
+        }
 
-        Column(Modifier.fillMaxSize()) {
-          Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (canvas.value) {
-                BoxModelView(
-                    room = room,
-                    scene = scene,
-                    guestWidthCm = guestWidthCm,
-                    onBoxTap = select,
-                    modifier = Modifier.fillMaxSize(),
-                    mode = RoomViewMode.MODEL,
-                    yawDeg = 35.0,
-                    pitchDeg = 35.0,
-                    doorWidthCm = 90.0,
-                )
-            } else {
-                val model = remember { Tabletop(room) }
-                val context = LocalContext.current
-
-                DisposableEffect(model) {
-                    onDispose {
-                        model.clear()
+        Column(
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) {
+                if (canvas) {
+                    BoxModelView(
+                        room = room,
+                        scene = scene,
+                        guestWidthCm = guestWidthCm,
+                        onBoxTap = toggle,
+                        modifier = Modifier.fillMaxSize(),
+                        mode = RoomViewMode.MAP,
+                        yawDeg = 35.0,
+                        pitchDeg = 35.0,
+                        doorWidthCm = 90.0,
+                        showControls = false,
+                    )
+                } else {
+                    val model = remember {
+                        Tabletop(room)
                     }
-                }
 
-                fun drawModel(content: SpatialViewContent) {
-                    try {
-                        model.show(content, scene, guestWidthCm)
-                    } catch (_: Exception) {
-                        canvas.value = true
+                    DisposableEffect(model) {
+                        onDispose {
+                            model.clear()
+                        }
                     }
-                }
 
-                SpatialView(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(model, context) {
-                            detectSpatialTapGesture(
-                                context,
-                                TargetEntity.any(),
-                            ) { tap ->
-                                if (model.isClosePad(tap.targetEntity)) {
-                                    navigator.closeWindowContainer(MODEL_WINDOW)
-                                } else {
-                                    model.chairFor(tap.targetEntity)
-                                        ?.let(select)
-                                }
-                            }
-                        },
-                    initial = { content, _ ->
-                        drawModel(content)
-                    },
-                    update = { content, _ ->
-                        drawModel(content)
-                    },
-                )
-
-                val issue = scene.blockedLeg()
-
-                if (!state.solving && issue?.pinch != null) {
-                    BasicText(
-                        text = cm1(issue.gapCm) + " cm here, " +
-                            cm1(guestWidthCm) + " cm needed",
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 16.dp)
-                            .background(
-                                Palette.white,
-                                RoundedCornerShape(10.dp),
+                    fun drawModel(
+                        content: SpatialViewContent,
+                    ) {
+                        try {
+                            model.show(
+                                content,
+                                scene,
+                                guestWidthCm,
                             )
-                            .padding(12.dp),
-                        style = TextStyle(
-                            color = Palette.red,
-                            fontSize = 40.sp,
-                            fontWeight = FontWeight.Bold,
-                        ),
+                        } catch (e: Exception) {
+                            android.util.Log.i(
+                                "MakeRoomTap",
+                                "Spatial model failed: $e",
+                            )
+
+                            canvas = true
+                        }
+                    }
+
+                    SpatialView(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(model, context) {
+                                detectSpatialTapGesture(
+                                    context,
+                                    TargetEntity.any(),
+                                ) { tap ->
+                                    val hit = tap.targetEntity
+
+                                    if (model.isClosePad(hit)) {
+                                        close()
+                                    } else {
+                                        val id =
+                                            model.chairFor(hit)
+
+                                        android.util.Log.i(
+                                            "MakeRoomTap",
+                                            "Spatial hit=" +
+                                                hit?.getName() +
+                                                " chair=" + id,
+                                        )
+
+                                        id?.let(toggle)
+                                    }
+                                }
+                            },
+                        initial = { content, _ ->
+                            drawModel(content)
+                        },
+                        update = { content, _ ->
+                            drawModel(content)
+                        },
                     )
                 }
             }
 
-          }
-          Box(Modifier.fillMaxWidth().background(Palette.white).padding(vertical = 10.dp)) {
-            BasicText(
-                text = "Close",
+            val issue = scene.blockedLeg()
+
+            if (!state.solving && issue?.pinch != null) {
+                BasicText(
+                    text = cm1(issue.gapCm) +
+                        " cm here, " +
+                        cm1(guestWidthCm) +
+                        " cm needed",
+                    modifier = Modifier
+                        .background(
+                            Palette.white,
+                            RoundedCornerShape(10.dp),
+                        )
+                        .padding(8.dp),
+                    style = TextStyle(
+                        color = Palette.red,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                )
+            }
+
+            Row(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .background(
-                        Palette.white,
-                        RoundedCornerShape(10.dp),
+                    .fillMaxWidth()
+                    .padding(
+                        horizontal = 8.dp,
+                        vertical = 8.dp,
+                    ),
+                horizontalArrangement =
+                    Arrangement.spacedBy(6.dp),
+                verticalAlignment =
+                    Alignment.CenterVertically,
+            ) {
+                for (placement in scene.chairs) {
+                    val id = placement.chair.id
+
+                    val active =
+                        id in state.handTucked ||
+                            placement.keptTucked
+
+                    BasicText(
+                        text = id,
+                        modifier = Modifier
+                            .weight(1f)
+                            .background(
+                                if (active) {
+                                    Palette.navy
+                                } else {
+                                    Palette.white
+                                },
+                                RoundedCornerShape(10.dp),
+                            )
+                            .clickable {
+                                toggle(id)
+                            }
+                            .padding(
+                                horizontal = 8.dp,
+                                vertical = 14.dp,
+                            ),
+                        style = TextStyle(
+                            color = if (active) {
+                                Palette.white
+                            } else {
+                                Palette.navy
+                            },
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
                     )
-                    .clickable {
-                        navigator.closeWindowContainer()
-                    }
-                    .padding(12.dp),
-                style = TextStyle(
-                    color = Palette.navy,
-                    fontSize = 44.sp,
-                ),
-            )
-          }
+                }
+
+                BasicText(
+                    text = "× Close",
+                    modifier = Modifier
+                        .background(
+                            Palette.red,
+                            RoundedCornerShape(12.dp),
+                        )
+                        .clickable {
+                            close()
+                        }
+                        .padding(
+                            horizontal = 18.dp,
+                            vertical = 14.dp,
+                        ),
+                    style = TextStyle(
+                        color = Palette.white,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                )
+            }
         }
     }
 }
+
 
 private fun modelAngle(degrees: Double): Float =
     if (USE_DEGREES) {
@@ -243,17 +357,17 @@ private fun Entity.editPose(
     components.set(pose)
 }
 
-/**
- * Each chair owns its translation and its seat material.
- * All six child meshes keep their local transforms.
- */
 private class ChairNode(
     val parent: Entity,
     val finish: UnlitMaterial,
 ) {
     var centre: Pt? = null
     var tint: String? = null
+
+    var hitZone: ChairHitZone? = null
+    var hitEntity: Entity? = null
 }
+
 
 /**
  * One tabletop belongs to one room and one spatial view.
@@ -272,34 +386,173 @@ private class Tabletop(
     private val chairs = mutableMapOf<String, ChairNode>()
     private val targets = mutableMapOf<Entity, String>()
 
+/**
+ * Dedicated collision meshes, cached by physical radius.
+ *
+ * Mesh dimensions are authored at their final size so
+ * collision generation does not depend on scaling a
+ * one-metre unit cube.
+ */
+private val hitMeshes =
+    mutableMapOf<Double, MeshResource>()
+
+private val hitMaterial by lazy {
+    UnlitMaterial.create(
+        BlendingMode.TRANSPARENT,
+    ).apply {
+        setBaseColor(
+            Color4.fromSRGBHex("#011F5B"),
+        )
+
+        setOpacity(0.01f)
+    }
+}
+
+private fun hitMesh(
+    radiusCm: Double,
+): MeshResource {
+    return hitMeshes.getOrPut(radiusCm) {
+        val side =
+            radiusCm * 2.0 * METRES_PER_CM
+
+        val height =
+            H.BACK_TOP_CM * METRES_PER_CM
+
+        MeshResource.createBox(
+            modelVector(
+                side,
+                height,
+                side,
+            ),
+            0f,
+        )
+    }
+}
+
     private var owner: SpatialViewContent? = null
     private var root: Entity? = null
     private var marks: Entity? = null
     private var closePad: Entity? = null
 
-    /** True when the tapped entity is the 3D close pad. */
-    fun isClosePad(hit: Entity?): Boolean {
-        val pad = closePad ?: return false
-        var node = hit
-        while (node != null) {
-            if (node === pad) return true
-            node = node.getParent()
+fun isClosePad(hit: Entity?): Boolean {
+    val pad = closePad ?: return false
+
+    var current = hit
+
+    while (current != null) {
+        if (
+            current === pad ||
+            current.getName() == "make-room-close" ||
+            current.getName() == "make-room-close-stroke"
+        ) {
+            return true
         }
-        return false
+
+        current = current.getParent()
     }
 
-    private fun addClosePad(content: SpatialViewContent) {
-        if (closePad != null) return
-        val pad = ModelEntity(mesh, solid("#011F5B"))
-        pad.editPose {
-            position = Vector3(0f, -0.25f, 0.12f)
-            scaleVector = Vector3(0.20f, 0.05f, 0.06f)
-        }
-        pad.components.set(InteractableComponent())
-        pad.createCollisionShapes(true)
-        content.addEntity(pad)
-        closePad = pad
+    return false
+}
+
+
+private fun addClosePad(
+    content: SpatialViewContent,
+) {
+    if (closePad != null) return
+
+    val padMesh = MeshResource.createBox(
+        Vector3(
+            0.110f,
+            0.066f,
+            0.016f,
+        ),
+        0f,
+    )
+
+    val pad = ModelEntity(
+        padMesh,
+        solid("#990000"),
+    )
+
+    pad.setName("make-room-close")
+
+    pad.editPose {
+        position = Vector3(
+            0f,
+            -0.246f,
+            0.245f,
+        )
+
+        scaleVector = Vector3(
+            1f,
+            1f,
+            1f,
+        )
+
+        eulerAngles = EulerAngles(
+            0f,
+            0f,
+            0f,
+        )
     }
+
+    pad.components.set(
+        InteractableComponent(),
+    )
+
+    pad.createCollisionShapes(true)
+
+    val strokeMesh = MeshResource.createBox(
+        Vector3(
+            0.048f,
+            0.007f,
+            0.003f,
+        ),
+        0f,
+    )
+
+    for (angle in listOf(-45.0, 45.0)) {
+        val stroke = ModelEntity(
+            strokeMesh,
+            solid("#FFFFFF"),
+        )
+
+        stroke.setName("make-room-close-stroke")
+
+        stroke.editPose {
+            position = Vector3(
+                0f,
+                0f,
+                0.010f,
+            )
+
+            scaleVector = Vector3(
+                1f,
+                1f,
+                1f,
+            )
+
+            eulerAngles = EulerAngles(
+                0f,
+                0f,
+                modelAngle(angle),
+            )
+        }
+
+        stroke.components.set(
+            InteractableComponent(),
+        )
+
+        stroke.createCollisionShapes(true)
+
+        check(pad.addChild(stroke))
+    }
+
+    content.addEntity(pad)
+
+    closePad = pad
+}
+
 
     // Top-level pieces handed to the view. On this emulator an empty
     // root entity added to the view never draws its children, while the
@@ -502,59 +755,189 @@ private class Tabletop(
         }
     }
 
-    /**
-     * A tap can report the mesh or its containing chair.
-     */
-    fun chairFor(hit: Entity?): String? {
-        var node = hit
-
-        while (node != null) {
-            targets[node]?.let { return it }
-            node = node.getParent()
-        }
-
-        return null
+/**
+ * Create or replace a chair's enlarged picking entity.
+ *
+ * The picking entity is added directly to SpatialViewContent
+ * to avoid relying on collision propagation through an
+ * otherwise empty parent entity.
+ */
+private fun syncChairHitEntity(
+    content: SpatialViewContent,
+    node: ChairNode,
+    zone: ChairHitZone,
+) {
+    if (
+        node.hitZone == zone &&
+        node.hitEntity != null
+    ) {
+        return
     }
 
-    /**
-     * Chair movement changes only the parent translation.
-     * Selection and tucked status change the chair material.
-     */
-    private fun updateChairs(scene: SceneSnapshot) {
-        for (placement in scene.chairs) {
-            val id = placement.chair.id
-            val node = chairs.getValue(id)
+    node.hitEntity?.let { old ->
+        targets.remove(old)
+        tilted.remove(old)
+        shown.remove(old)
 
-            if (node.centre != placement.centre) {
-                tilted.remove(node.parent)
-                node.parent.editPose {
-                    position = positionOf(
-                        placement.centre,
-                        0.0,
-                    )
-                }
-                if (node.parent in shown) {
-                    tiltIntoView(node.parent)
-                }
+        content.removeEntity(old)
+        old.destroy(true)
+    }
 
-                node.centre = placement.centre
+    node.hitEntity = null
+    node.hitZone = null
+
+    if (zone.radiusCm <= 0.0) return
+
+    val proxy = ModelEntity(
+        hitMesh(zone.radiusCm),
+        hitMaterial,
+    )
+
+    proxy.setName("make-room-hit/${zone.id}")
+
+    proxy.editPose {
+        position = positionOf(
+            zone.centre,
+            H.BACK_TOP_CM / 2.0,
+        )
+
+        scaleVector = Vector3(
+            1f,
+            1f,
+            1f,
+        )
+
+        eulerAngles = EulerAngles(
+            0f,
+            0f,
+            0f,
+        )
+    }
+
+    // Apply the identical tabletop pitch used by the room.
+    tiltIntoView(proxy)
+
+    proxy.components.set(
+        InteractableComponent(),
+    )
+
+    proxy.createCollisionShapes(true)
+
+    targets[proxy] = zone.id
+
+    content.addEntity(proxy)
+    shown.add(proxy)
+
+    node.hitEntity = proxy
+    node.hitZone = zone
+}
+
+    fun chairFor(hit: Entity?): String? {
+    val direct = resolveChairHit(
+        hit = hit,
+        targets = targets,
+        parentOf = { entity ->
+            entity.getParent()
+        },
+    )
+
+    if (direct != null) return direct
+
+    // Secondary lookup if the SDK returns a different
+    // wrapper for a registered native entity.
+    var current = hit
+
+    while (current != null) {
+        val name = current.getName()
+
+        for ((id, node) in chairs) {
+            if (
+                node.hitEntity != null &&
+                name == "make-room-hit/$id"
+            ) {
+                return id
             }
 
-            val tint = when {
-                placement.isGuestSeat -> "#011F5B"
-                placement.keptTucked -> "#697E99"
-                else -> "#AFB9C5"
+            if (name == "make-room-chair/$id") {
+                return id
             }
+        }
 
-            if (node.tint != tint) {
-                node.finish.setBaseColor(
-                    Color4.fromSRGBHex(tint),
+        current = current.getParent()
+    }
+
+    return null
+}
+
+
+private fun updateChairs(
+    scene: SceneSnapshot,
+) {
+    val content = owner ?: return
+
+    val zones = scene
+        .chairHitZones()
+        .associateBy { it.id }
+
+    for (placement in scene.chairs) {
+        val id = placement.chair.id
+        val node = chairs.getValue(id)
+        val zone = zones.getValue(id)
+
+        node.parent.setName("make-room-chair/$id")
+
+        if (node.centre != placement.centre) {
+            tilted.remove(node.parent)
+
+            node.parent.editPose {
+                position = positionOf(
+                    placement.centre,
+                    0.0,
                 )
 
-                node.tint = tint
+                // Reset the previous tabletop rotation.
+                eulerAngles = EulerAngles(
+                    0f,
+                    0f,
+                    0f,
+                )
+
+                scaleVector = Vector3(
+                    1f,
+                    1f,
+                    1f,
+                )
             }
+
+            if (node.parent in shown) {
+                tiltIntoView(node.parent)
+            }
+
+            node.centre = placement.centre
         }
+
+        val tint = when {
+            placement.isGuestSeat -> "#011F5B"
+            placement.keptTucked -> "#697E99"
+            else -> "#AFB9C5"
+        }
+
+        if (node.tint != tint) {
+            node.finish.setBaseColor(
+                Color4.fromSRGBHex(tint),
+            )
+
+            node.tint = tint
+        }
+
+        syncChairHitEntity(
+            content = content,
+            node = node,
+            zone = zone,
+        )
     }
+}
+
 
     /**
      * Floor markings have their own replaceable parent.
@@ -596,72 +979,77 @@ private class Tabletop(
         }
     }
 
-    /**
-     * Both spatial callbacks use this method. Repeated calls
-     * with the same snapshot leave the entity tree alone.
-     */
-    fun show(
-        content: SpatialViewContent,
-        scene: SceneSnapshot,
-        guestWidthCm: Double,
-    ) {
-        if (owner !== content) {
-            clear()
-        }
-
-        val firstBuild = root == null
-
-        val parent = root ?: Entity().also { modelRoot ->
-            root = modelRoot
-            owner = content
-
-            modelRoot.editPose {
-                position = Vector3(0f, 0f, 0f)
-
-                eulerAngles = EulerAngles(
-                    modelAngle(-50.0),
-                    0f,
-                    0f,
-                )
-            }
-
-            build(modelRoot, scene)
-        }
-
-        if (
-            !firstBuild &&
-            lastScene == scene &&
-            lastWidth == guestWidthCm
-        ) {
-            return
-        }
-
-        updateChairs(scene)
-        updateMarks(parent, scene, guestWidthCm)
-
-        if (firstBuild) {
-            addClosePad(content)
-            content.addEntity(parent)
-            for (piece in parent.getChildren().toList()) {
-                parent.removeChild(piece)
-                tiltIntoView(piece)
-                content.addEntity(piece)
-                shown.add(piece)
-            }
-        } else {
-            marks?.let { layer ->
-                if (layer !in shown) {
-                    parent.removeChild(layer)
-                    tiltIntoView(layer)
-                    content.addEntity(layer)
-                    shown.add(layer)
-                }
-            }
-        }
-
-        lastScene = scene
-        lastWidth = guestWidthCm
+fun show(
+    content: SpatialViewContent,
+    scene: SceneSnapshot,
+    guestWidthCm: Double,
+) {
+    if (owner !== content) {
+        clear()
     }
+
+    if (
+        root != null &&
+        lastScene == scene &&
+        lastWidth == guestWidthCm
+    ) {
+        return
+    }
+
+    val parent = root ?: Entity().also { staging ->
+        owner = content
+        root = staging
+
+        staging.editPose {
+            position = Vector3(
+                0f,
+                0f,
+                0f,
+            )
+
+            eulerAngles = EulerAngles(
+                0f,
+                0f,
+                0f,
+            )
+
+            scaleVector = Vector3(
+                1f,
+                1f,
+                1f,
+            )
+        }
+
+        build(
+            parent = staging,
+            scene = scene,
+        )
+    }
+
+    updateChairs(scene)
+
+    updateMarks(
+        parent = parent,
+        scene = scene,
+        guestWidthCm = guestWidthCm,
+    )
+
+    // Only newly constructed pieces remain under staging.
+    for (piece in parent.getChildren().toList()) {
+        check(parent.removeChild(piece))
+
+        tiltIntoView(piece)
+
+        content.addEntity(piece)
+        shown.add(piece)
+    }
+
+    addClosePad(content)
+
+    lastScene = scene
+    lastWidth = guestWidthCm
+}
+
 
     /**
      * Release the hierarchy when the window closes,
@@ -694,38 +1082,53 @@ private class Tabletop(
         piece.components.set(pose)
     }
 
-    fun clear() {
-        for (piece in shown) {
-            runCatching {
-                owner?.removeEntity(piece)
-            }
-            runCatching {
-                piece.destroy(true)
-            }
-        }
-        shown.clear()
-        tilted.clear()
-        closePad?.let { pad ->
-            runCatching { owner?.removeEntity(pad) }
-            runCatching { pad.destroy(true) }
-        }
-        closePad = null
-        root?.let { modelRoot ->
+fun clear() {
+    val content = owner
 
-            runCatching {
-                modelRoot.destroy(true)
-            }
+    for (piece in shown) {
+        runCatching {
+            content?.removeEntity(piece)
         }
 
-        targets.clear()
-        chairs.clear()
-
-        marks = null
-        root = null
-        owner = null
-        lastScene = null
-        lastWidth = 0.0
+        runCatching {
+            piece.destroy(true)
+        }
     }
+
+    shown.clear()
+    tilted.clear()
+
+    closePad?.let { pad ->
+        runCatching {
+            content?.removeEntity(pad)
+        }
+
+        runCatching {
+            pad.destroy(true)
+        }
+    }
+
+    closePad = null
+
+    root?.let { staging ->
+        runCatching {
+            staging.destroy(true)
+        }
+    }
+
+    targets.clear()
+    chairs.clear()
+    hitMeshes.clear()
+    paints.clear()
+
+    marks = null
+    root = null
+    owner = null
+
+    lastScene = null
+    lastWidth = 0.0
+}
+
 }
 
 private fun cm(v: Double): String = v.roundToInt().toString()

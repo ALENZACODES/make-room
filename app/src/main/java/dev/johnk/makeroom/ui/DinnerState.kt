@@ -205,12 +205,19 @@ object DinnerState {
         canUndo = true
     }
 
-    /** Tucks a chair in, or lets it out again, and redraws the route for the current seat. */
-    fun toggleTucked(id: String) {
-        if (id == seatId || room.chairs.none { it.id == id }) return
-        rememberTuckState()
-        handTucked = if (id in handTucked) handTucked - id else handTucked + id
+/** Toggle a manual tuck for any chair in the current room. */
+fun toggleTucked(id: String) {
+    if (room.chairs.none { it.id == id }) return
+
+    rememberTuckState()
+
+    handTucked = if (id in handTucked) {
+        handTucked - id
+    } else {
+        handTucked + id
     }
+}
+
 
     /** Records the state before the plan is shown or hidden, so Undo can return to it. */
     fun notePlanChange() {
