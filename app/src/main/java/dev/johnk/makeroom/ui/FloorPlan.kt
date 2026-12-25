@@ -46,6 +46,7 @@ object Palette {
 fun FloorPlan(
     room: Room,
     scene: SceneSnapshot,
+    guestWidthCm: Double,
     showGhosts: Boolean,
     onSeatTap: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -121,9 +122,27 @@ fun FloorPlan(
         }
 
         // Routes: to the seat, and back to the door.
-        route(scene.check.toSeat, t, if (scene.check.ok) Palette.navy else Palette.red, dashed = false)
-        route(scene.check.backToDoor, t, if (scene.check.ok) Palette.navy else Palette.red, dashed = true)
+        // To the seat: navy when open, red when blocked. When blocked the path is the way the guest
+        // would go, and a ring marks the tightest point.
+        route(scene.check.toSeat, t, if (scene.check.ok) Palette.navy else Palette.red, dashed = false, offset = 0f)
+        if (scene.check.ok) route(scene.check.backToDoor, t, Palette.navy, dashed = true, offset = 5f)
+        val blockedLeg = listOf(scene.check.toSeat, scene.check.backToDoor).firstOrNull { !it.found && it.pinch != null }
+        blockedLeg?.pinch?.let { p ->
+            val c = t.toScreen(p)
+            drawCircle(Palette.red, radius = 16f, center = c, style = Stroke(width = 5f))
+            val text = cmText(blockedLeg.gapCm) + " cm here, " + cmText(guestWidthCm) + " cm needed"
+            val layout = measurer.measure(text, TextStyle(color = Palette.red, fontSize = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold))
+            val left = (c.x - layout.size.width / 2f).coerceIn(4f, size.width - layout.size.width - 4f)
+            val top = c.y - 30f - layout.size.height
+            drawRect(Palette.white, topLeft = Offset(left - 6f, top - 2f), size = Size(layout.size.width + 12f, layout.size.height + 4f))
+            drawText(layout, topLeft = Offset(left, top))
+        }
     }
+}
+
+private fun cmText(v: Double): String {
+    val r = Math.round(v * 10) / 10.0
+    return if (r == r.toLong().toDouble()) r.toLong().toString() else r.toString()
 }
 
 private class Transform(room: Room, width: Float, height: Float) {
@@ -158,12 +177,13 @@ private fun DrawScope.outline(pts: List<Pt>, t: Transform, color: Color) {
     drawPath(path, color, style = Stroke(width = 3f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))))
 }
 
-private fun DrawScope.route(r: RouteResult, t: Transform, color: Color, dashed: Boolean) {
+private fun DrawScope.route(r: RouteResult, t: Transform, color: Color, dashed: Boolean, offset: Float) {
     if (r.path.size < 2) return
     val path = Path()
     r.path.forEachIndexed { i, p ->
         val s = t.toScreen(p)
-        if (i == 0) path.moveTo(s.x, s.y) else path.lineTo(s.x, s.y)
+        // The way back often follows the way there, so the dashed line is drawn a little to the side.
+        if (i == 0) path.moveTo(s.x + offset, s.y + offset) else path.lineTo(s.x + offset, s.y + offset)
     }
     val effect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(14f, 10f)) else null
     val c = if (r.found) color else Palette.red
@@ -171,6 +191,6 @@ private fun DrawScope.route(r: RouteResult, t: Transform, color: Color, dashed: 
 }
 
 private fun DrawScope.label(measurer: TextMeasurer, text: String, at: Offset, color: Color) {
-    val layout = measurer.measure(text, TextStyle(color = color, fontSize = 14.sp))
+    val layout = measurer.measure(text, TextStyle(color = color, fontSize = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold))
     drawText(layout, topLeft = Offset(at.x - layout.size.width / 2f, at.y - layout.size.height / 2f))
 }
