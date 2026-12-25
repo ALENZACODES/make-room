@@ -765,6 +765,8 @@ private fun addClosePad(
     private var lastScene: SceneSnapshot? = null
     private var lastWidth = 0.0
 
+    private fun edgePaintForBack(paint: UnlitMaterial): UnlitMaterial = paint
+
     private fun solid(hex: String): UnlitMaterial =
         paints.getOrPut(hex) {
             UnlitMaterial.create(BlendingMode.OPAQUE).apply {
@@ -1490,8 +1492,16 @@ private fun updateChairs(
             setDepthTest(false)
             setDepthWrite(false)
         }
-        val up = 46.0
+        // Seat height is 46 cm, under the 75 cm table top, which hid the destination and the arrow.
+        // Draw the hint just above the table top, at the destination's floor position.
+        val up = 80.0
         box(parent = layer, paint = ghost, centre = positionOf(to, up), size = modelVector(46.0 * m, 6.0 * m, 44.0 * m), yaw = 0.0)
+        // Backrest on the side away from the table, so the destination reads as a chair.
+        run {
+            val c = positionOf(to, up + 16.0)
+            val away = Pt(-kotlin.math.sin(r), kotlin.math.cos(r))
+            box(parent = layer, paint = edgePaintForBack(ghost), centre = Vector3(c.x + (away.x * 21.0 * m).toFloat(), c.y, c.z - (away.y * 21.0 * m).toFloat()), size = modelVector(46.0 * m, 30.0 * m, 4.0 * m), yaw = 0.0)
+        }
         val edgePaint = solid("#011F5B")
         for ((ox, oz, sx, sz) in listOf(
             listOf(0.0, 22.0, 46.0, 3.0),
