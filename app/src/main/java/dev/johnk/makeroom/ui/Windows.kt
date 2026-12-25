@@ -292,7 +292,7 @@ private fun ModelWindow() {
                     .padding(horizontal = 14.dp, vertical = 4.dp),
             ) {
                 BasicText(
-                    text = state.moment.label.uppercase() + "  ·  SEAT " + state.seatId,
+                    text = "Make Room  ·  " + state.moment.label.uppercase() + "  ·  SEAT " + state.seatId,
                     style = TextStyle(color = Palette.navy, fontSize = 47.sp, fontWeight = FontWeight.Bold),
                 )
                 val widthShort = issue?.pinch != null && issue.blockedByTurn.not() && issue.gapCm + 0.05 < guestWidthCm
@@ -1275,13 +1275,32 @@ private fun updateChairs(
                 val uy = dy / len
                 // A far-side chair has the back wall behind it, so its badge steps
                 // sideways off the arrow instead of back toward the wall.
-                if (far) Pt(from.x + 58.0, from.y) else Pt(from.x - ux * 62.0, from.y - uy * 62.0)
+                // Badge 3 belongs to the far-side chair. Step it past the B3 name,
+                // to the right, so the number sits outside the label.
+                if (far) Pt(from.x + 78.0, from.y - 62.0) else Pt(from.x - ux * 62.0, from.y - uy * 62.0)
             } else {
                 Pt(from.x, from.y - 62.0)
             }
             tag.editPose {
-                position = positionOf(badgeAt, 100.0)
+                position = positionOf(badgeAt, 108.0)
                 scaleVector = Vector3(0.81f, 0.81f, 0.81f)
+            }
+            if (far) {
+                // Leader from the badge back to the chair, so the number still reads as that chair's step.
+                val lx = badgeAt.x - from.x
+                val ly = badgeAt.y - from.y
+                val llen = kotlin.math.hypot(lx, ly)
+                if (llen > 8.0) {
+                    val midL = Pt((badgeAt.x + from.x) / 2.0, (badgeAt.y + from.y) / 2.0)
+                    val lyaw = Math.toDegrees(kotlin.math.atan2(lx, -ly))
+                    box(
+                        parent = layer,
+                        paint = arrow,
+                        centre = positionOf(midL, 102.0),
+                        size = modelVector(3.0 * m, 2.0 * m, llen * m),
+                        yaw = lyaw,
+                    )
+                }
             }
         }
         // Lift labels clear of the chair backs. Spread A2 and A3 apart so their plates do not touch,
