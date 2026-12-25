@@ -2,6 +2,7 @@ package dev.johnk.makeroom.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -53,6 +54,15 @@ private fun ActionButton(label: String, onClick: () -> Unit) {
     Button(onClick = onClick) { Text(label) }
 }
 
+/** Show the plan: always filled navy, so it reads as the main action. */
+@Composable
+private fun PlanButton(label: String, selected: Boolean, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        colors = ButtonDefaults.buttonColors(if (selected) Palette.navy else Palette.navy, Palette.white),
+    ) { Text(if (selected) "\u2713 " + label else label) }
+}
+
 /** A choice button that is filled when it is the current choice. */
 @Composable
 private fun ChoiceButton(label: String, selected: Boolean, onClick: () -> Unit) {
@@ -88,9 +98,11 @@ private fun Intro() {
     Column(Modifier.fillMaxWidth().background(Palette.floor, RoundedCornerShape(12.dp)).padding(12.dp)) {
         Text(introText[step], style = PicoTheme.typography.titleMedium)
         Spacer(Modifier.height(6.dp))
-        ActionButton("Skip") { state.skipIntro() }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (step < 2) ActionButton("Next") { state.advanceIntro(step) }
+            ActionButton("Skip") { state.skipIntro() }
+        }
     }
-    Spacer(Modifier.height(12.dp))
 }
 
 /** Room window: the dining room as a 3D tabletop model or a flat map, with the controls. */
@@ -103,12 +115,11 @@ fun RoomWindow(modifier: Modifier = Modifier) {
         navigator.openWindowContainer(MOVE_SHEET_WINDOW)
     }
     val scene = state.scene()
-    Row(modifier = modifier.fillMaxSize().background(Palette.white).padding(24.dp)) {
-        Column(modifier = Modifier.width(400.dp).fillMaxHeight().verticalScroll(rememberScrollState())) {
+    Row(modifier = modifier.fillMaxSize().background(Palette.white).padding(20.dp)) {
+        Column(modifier = Modifier.width(330.dp).fillMaxHeight().verticalScroll(rememberScrollState())) {
             Text("Make Room", style = PicoTheme.typography.titleLarge)
             Body("Same table. Same seat. Nobody has to get up.")
             Spacer(Modifier.height(12.dp))
-            Intro()
 
             Text("Room", style = PicoTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -131,6 +142,12 @@ fun RoomWindow(modifier: Modifier = Modifier) {
             Spacer(Modifier.height(8.dp))
 
             Text("Moment: " + state.moment.label, style = PicoTheme.typography.titleMedium)
+            for (row in Moment.entries.chunked(2)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { m -> ChoiceButton(m.label, m == state.moment) { state.chooseMoment(m) } }
+                }
+                Spacer(Modifier.height(6.dp))
+            }
             Body(
                 when {
                     state.solving -> "Working out the plan for seat " + state.seatId + "..."
@@ -146,9 +163,18 @@ fun RoomWindow(modifier: Modifier = Modifier) {
                     )
                 }
             }
+            if (!state.solving && scene.check.ok) {
+                turningLines(scene.check, state.guest.turningDiameterCm).forEach { Body(it) }
+            }
+            if (!state.solving && !scene.check.seatSpaceFits) {
+                Body(
+                    "Space at the seat: a " + cm1(state.guest.widthCm) + " x " + cm1(state.guest.lengthCm) +
+                        " cm clear space does not fit beside the seat.",
+                )
+            }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChoiceButton(if (state.showPlan) "Showing the plan" else "Show the plan", state.showPlan) { state.setPlanShown(!state.showPlan) }
+                PlanButton(if (state.showPlan) "Showing the plan" else "Show the plan", state.showPlan) { state.setPlanShown(!state.showPlan) }
             }
             Spacer(Modifier.height(12.dp))
             Text("View", style = PicoTheme.typography.titleMedium)
@@ -168,25 +194,30 @@ fun RoomWindow(modifier: Modifier = Modifier) {
                 ActionButton("Move Sheet") { navigator.openWindowContainer(MOVE_SHEET_WINDOW) }
             }
             Spacer(Modifier.height(16.dp))
-            Legend(state.view, blocked = !state.solving && !scene.check.ok, planShown = state.showPlan)
+            Legend(state.view, scene, planShown = state.showPlan)
         }
-        Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(12.dp))
         val mode = when (state.view) {
             RoomView.MODEL -> RoomViewMode.MODEL
             RoomView.FLAT -> RoomViewMode.MAP
             RoomView.LIFE_SIZE -> if (LIFE_SIZE_READY) RoomViewMode.STAND else RoomViewMode.MODEL
         }
+        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
         BoxModelView(
             room = state.room,
             scene = scene,
             guestWidthCm = state.guest.widthCm,
             mode = mode,
             onBoxTap = { state.chooseSeat(it) },
-            modifier = Modifier.weight(1f).fillMaxHeight(),
+            modifier = Modifier.fillMaxSize(),
             yawDeg = 35.0,
             pitchDeg = 35.0,
             doorWidthCm = 90.0,
         )
+        if (state.introStep <= 2) {
+            Box(Modifier.align(Alignment.TopCenter).padding(12.dp).width(420.dp)) { Intro() }
+        }
+        }
     }
 }
 
@@ -196,6 +227,16 @@ private fun momentStatus(check: dev.johnk.makeroom.core.MomentCheck, withPlan: B
     val tight = tightTurns(check)
     return if (tight.isEmpty()) layout + ": the route to the seat and back is open."
     else layout + ": the route is open. Turning " + tight + " is tight."
+}
+
+/** Turning space at the door and at the seat, with the free diameter and the diameter needed. */
+fun turningLines(check: dev.johnk.makeroom.core.MomentCheck, needCm: Double): List<String> {
+    val out = mutableListOf<String>()
+    val door = !check.toSeat.turnAtDoorFits || !check.backToDoor.turnAtDoorFits
+    val seat = !check.toSeat.turnAtSeatFits || !check.backToDoor.turnAtSeatFits
+    if (door) out.add("Turning at the door: " + cm1(minOf(check.toSeat.doorTurnCm, check.backToDoor.doorTurnCm)) + " cm free, " + cm1(needCm) + " cm needed.")
+    if (seat) out.add("Turning at the seat: " + cm1(minOf(check.toSeat.seatTurnCm, check.backToDoor.seatTurnCm)) + " cm free, " + cm1(needCm) + " cm needed.")
+    return out
 }
 
 /** Which ends of an open route have no turning space within 150 cm, or an empty string. */
@@ -211,13 +252,30 @@ fun tightTurns(check: dev.johnk.makeroom.core.MomentCheck): String {
 }
 
 @Composable
-private fun Legend(view: RoomView, blocked: Boolean, planShown: Boolean) {
+private fun Legend(view: RoomView, scene: dev.johnk.makeroom.core.SceneSnapshot, planShown: Boolean) {
+    val blocked = !scene.check.ok
     Text("Legend", style = PicoTheme.typography.titleMedium)
-    Body("Navy line: route to the seat." + if (blocked) "" else " Dashed navy line: route back to the door.")
+    Body("Navy line: route to the seat.")
+    Body("Light navy band: the guest's full width along the route.")
+    if (!blocked) Body("Dashed navy line: route back to the door.")
     Body("Pale red floor: the guest does not fit there.")
-    if (blocked) Body("Red: the way the guest would go. Ring: tightest point.")
+    if (blocked) {
+        Body("Red line and red band: the way the guest would go where it does not fit.")
+        Body("Red dimension line: the narrowest gap, with its width.")
+    }
     Body("Dark navy chair: the guest's seat.")
-    if (planShown) Body("Chair marked \"in\": kept tucked in. Dashed red: where it was.")
+    val tucked = scene.chairs.any { it.keptTucked }
+    if (planShown && tucked) Body("Chair marked \"in\": kept tucked in.")
+    val moved = planShown && scene.chairs.any { cp ->
+        if (cp.isGuestSeat) false else {
+            val original = dev.johnk.makeroom.core.chairFootprint(cp.chair, scene.moment)
+            original.indices.any { i ->
+                kotlin.math.abs(original[i].x - cp.footprint[i].x) > 0.1 || kotlin.math.abs(original[i].y - cp.footprint[i].y) > 0.1
+            }
+        }
+    }
+    if (moved) Body("Dashed red outline: where a moved chair was.")
+    if (view != RoomView.LIFE_SIZE) Body("Door: the doorway in the near wall.")
 }
 
 /** Timeline window: step through arrival, seated, mid-meal and return. */
@@ -261,7 +319,7 @@ fun TimelineWindow(modifier: Modifier = Modifier) {
         }
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ChoiceButton(if (state.showPlan) "Showing the plan" else "Show the plan", state.showPlan) { state.setPlanShown(!state.showPlan) }
+            PlanButton(if (state.showPlan) "Showing the plan" else "Show the plan", state.showPlan) { state.setPlanShown(!state.showPlan) }
         }
     }
 }
@@ -342,6 +400,32 @@ fun MoveSheetWindow(modifier: Modifier = Modifier) {
     }
 }
 
+/** True when every open moment of [plan] has turning space at the door and at the seat, and room beside the seat. */
+private fun turnsAndSeatFit(plan: dev.johnk.makeroom.core.Plan): Boolean =
+    plan.checks.all { it.toSeat.turnAtDoorFits && it.toSeat.turnAtSeatFits && it.backToDoor.turnAtDoorFits && it.backToDoor.turnAtSeatFits && it.seatSpaceFits }
+
+@Composable
+private fun RankedPlans(result: DinnerResult) {
+    val best = result.best ?: return
+    if (result.ranked.size > 1 || !turnsAndSeatFit(best)) {
+        Spacer(Modifier.height(8.dp))
+        Text("Plans by people asked", style = PicoTheme.typography.titleMedium)
+        result.ranked.forEach { p ->
+            val what = if (p.changes.isEmpty()) "no change" else p.changes.joinToString(", ") { MoveSheetText.line(it).replaceFirstChar { c -> c.lowercase() } }
+            Body(p.peopleAsked.toString() + (if (p.peopleAsked == 1) " person: " else " people: ") + what + ". Route open" + (if (turnsAndSeatFit(p)) ", turning space fits." else ", turning tight."))
+        }
+    }
+    if (!turnsAndSeatFit(best)) {
+        val more = result.ranked.firstOrNull { it.peopleAsked > best.peopleAsked && turnsAndSeatFit(it) }
+        Spacer(Modifier.height(6.dp))
+        if (more != null) {
+            Body("Asking " + more.peopleAsked + " people instead of " + best.peopleAsked + " gives room to turn and space beside the seat.")
+        } else {
+            Body("No plan within the limits gives full turning space at the door and the seat.")
+        }
+    }
+}
+
 @Composable
 private fun PlanDetails(result: DinnerResult) {
     val state = DinnerState
@@ -367,6 +451,7 @@ private fun PlanDetails(result: DinnerResult) {
             val after = MoveSheetText.blockedMoments(best)
             Body("After: " + if (after.isEmpty()) "the route is open at all four moments." else "still blocked at " + after.joinToString(" and ") { it.label.lowercase() } + ".")
             Body("Plans checked: " + result.plansTried + ".")
+            RankedPlans(result)
             if (best.changes.any { it is ChairChange.KeepTucked }) {
                 Body("Keeping a chair tucked in means that person does not pull it out during the meal.")
             }
@@ -378,7 +463,7 @@ private fun PlanDetails(result: DinnerResult) {
     }
     Spacer(Modifier.height(12.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ChoiceButton(if (state.showPlan) "Showing the plan" else "Show the plan in the room", state.showPlan) { state.setPlanShown(!state.showPlan) }
+        PlanButton(if (state.showPlan) "Showing the plan" else "Show the plan in the room", state.showPlan) { state.setPlanShown(!state.showPlan) }
     }
 }
 

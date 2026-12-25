@@ -53,6 +53,8 @@ import dev.johnk.makeroom.core.Pt
 import dev.johnk.makeroom.core.Room
 import dev.johnk.makeroom.core.SceneSnapshot
 import dev.johnk.makeroom.core.chairFootprint
+import dev.johnk.makeroom.core.pinchSpan
+import dev.johnk.makeroom.core.rawSolid
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -1260,13 +1262,45 @@ private class RoomGeometry(
         return blocked[row * scene.cols + column]
     }
 
+    private fun fromThreshold(points: List<Vec>): List<Vec> {
+        if (points.isEmpty()) return points
+        val first = points.first()
+        if (first.y <= 0.5) return points
+        return listOf(Vec(room.entrance.x, 0.0)) + points
+    }
+
+    /** The guest's full width as a band under the route line, navy where it fits and red where it does not. */
+    private fun createBand(route: List<Vec>, found: Boolean, isBlocked: (Vec) -> Boolean) {
+        if (route.size < 2) return
+        val navyBand = layer(0x4D011F5B)
+        val redBand = layer(0x4D990000)
+        val half = guestWidthCm / 2
+        for (i in 0 until route.lastIndex) {
+            val a = route[i]
+            val b = route[i + 1]
+            val length = (b - a).length()
+            if (length < EPSILON) continue
+            val count = if (found) 1 else max(1, ceil(length / (scene.cellCm * 0.5)).toInt())
+            for (j in 0 until count) {
+                val p = interpolate(a, b, j.toDouble() / count)
+                val q = interpolate(a, b, (j + 1).toDouble() / count)
+                val paint = if (isBlocked(interpolate(p, q, 0.5))) redBand else navyBand
+                paint.stripe(p, q, half)
+            }
+        }
+        for (i in 1 until route.lastIndex) {
+            val paint = if (isBlocked(route[i])) redBand else navyBand
+            paint.disc(route[i], half, 20)
+        }
+    }
+
     private fun createRoutes() {
         val outbound = scene.check.toSeat
         val returning = scene.check.backToDoor
 
         val primary = issue ?: outbound
 
-        val route = cleanPoints(primary.path)
+        val route = fromThreshold(cleanPoints(primary.path))
 
         val casing = layer(WHITE)
         val open = layer(NAVY)
@@ -1282,6 +1316,8 @@ private class RoomGeometry(
             return (p - bottleneck).length() <=
                 max(scene.cellCm, RIBBON_HALF_CM)
         }
+
+        createBand(route, primary.found, ::isBlocked)
 
         if (route.size >= 2) {
             for (i in 0 until route.lastIndex) {
@@ -1375,7 +1411,7 @@ private class RoomGeometry(
         }
 
         if (scene.check.ok) {
-            val back = cleanPoints(returning.path)
+            val back = fromThreshold(cleanPoints(returning.path))
 
             if (back.size >= 2) {
                 val offset = offsetPolyline(
@@ -1397,12 +1433,30 @@ private class RoomGeometry(
             }
         }
 
-        pinch?.let { p ->
-            layer(WHITE).disc(p, 13.0, 24)
-            layer(RED).disc(p, 10.5, 24)
-            layer(WHITE).disc(p, 6.5, 24)
-            layer(RED).disc(p, 3.5, 18)
+        pinchSpanEnds?.let { (a, b) ->
+            // Dimension line across the narrowest gap, with a short tick at each end.
+            val dim = layer(RED)
+            val halo = layer(WHITE)
+            val d = (b - a).unit()
+            val t = d.left() * 7.0
+            halo.stripe(a, b, 3.0)
+            halo.stripe(a - t, a + t, 2.5)
+            halo.stripe(b - t, b + t, 2.5)
+            dim.stripe(a, b, 1.6)
+            dim.stripe(a - t, a + t, 1.4)
+            dim.stripe(b - t, b + t, 1.4)
         }
+    }
+
+    /** Ends of the dimension line across the pinch, on the two surfaces that make it. */
+    val pinchSpanEnds: Pair<Vec, Vec>? = issue?.pinch?.let { p ->
+        val (a, b) = pinchSpan(p, rawSolid(room, scene))
+        point(a) to point(b)
+    }
+
+    val doorCentreX: Double = run {
+        val w = doorWidthCm.coerceIn(1.0, room.widthCm)
+        room.entrance.x.coerceIn(w / 2.0, room.widthCm - w / 2.0)
     }
 
     private fun createWalls(
@@ -2057,6 +2111,7 @@ private class RenderedRoom(
         pinchLabel = createPinchLabel()
 
         createSeatLabels()
+        createDoorLabel()
     }
 
     private fun projectFloor() {
@@ -2238,8 +2293,9 @@ private class RenderedRoom(
             p.y <= height
 
     private fun createPinchLabel(): ScreenLabel? {
-        val point = world.pinch ?: return null
+        val ends = world.pinchSpanEnds ?: return null
         val text = world.pinchText ?: return null
+        val point = (ends.first + ends.second) * 0.5
 
         val anchor = camera.project(point)
             ?: return null
@@ -2340,6 +2396,32 @@ private class RenderedRoom(
             border = RED,
             anchor = anchor,
             seatId = null
+        )
+    }
+
+    /** "Door" label just outside the entrance wall, on the flat map and the 3D model. */
+    private fun createDoorLabel() {
+        val anchor = camera.project(Vec(world.doorCentreX, -34.0)) ?: return
+        if (anchor.x < 0f || anchor.x > width || anchor.y < 0f || anchor.y > height) return
+        paint.textSize = 15f * sp
+        val text = "Door"
+        val w = paint.measureText(text) + 14f * density
+        val h = paint.fontSpacing + 7f * density
+        val cx = anchor.x.coerceIn(w / 2f + 2f, width - w / 2f - 2f)
+        val cy = anchor.y.coerceIn(h / 2f + 2f, height - h / 2f - 2f)
+        val bounds = RectF(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f)
+        if (labels.any { RectF.intersects(bounds, it.bounds) }) return
+        labels.add(
+            ScreenLabel(
+                bounds = bounds,
+                lines = listOf(text),
+                textSize = paint.textSize,
+                foreground = NAVY,
+                background = WHITE,
+                border = NAVY,
+                anchor = null,
+                seatId = null
+            )
         )
     }
 

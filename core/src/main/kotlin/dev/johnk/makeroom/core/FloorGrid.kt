@@ -22,6 +22,14 @@ data class RouteResult(
     val turnAtDoorFits: Boolean = true,
     /** False when no spot within 150 cm of the seat stop has the guest's turning space. Reported only. */
     val turnAtSeatFits: Boolean = true,
+    /** The grid path before straightening, as cell centres. Empty when no path was found. */
+    val gridPath: List<Pt> = emptyList(),
+    /** Free diameter at the tightest turn on the route, in centimetres, or null when the route has no turn. */
+    val tightestTurnCm: Double? = null,
+    /** Largest free diameter within 150 cm of the door, in centimetres. */
+    val doorTurnCm: Double = 0.0,
+    /** Largest free diameter within 150 cm of the seat stop, in centimetres. */
+    val seatTurnCm: Double = 0.0,
 )
 
 /**
@@ -60,9 +68,10 @@ class FloorGrid(private val room: Room, private val guest: GuestProfile, val cel
         const val TURN_ANGLE_DEG = 30.0
         const val END_MARGIN_CM = 150.0
         /** How far a grid step may sit off the straightened line, in centimetres. */
-        const val SIMPLIFY_TOLERANCE_CM = 8.0
-        /** How far from a smoothed corner the matching grid-path cell may be, in centimetres. */
-        const val TURN_MATCH_CM = 30.0
+        /** Douglas-Peucker tolerance for straightening, in grid cells. */
+        const val SIMPLIFY_TOLERANCE_CELLS = 1.0
+        /** Corners turning the same way and closer than this along the route count as one turn. */
+        const val SAME_TURN_CM = 60.0
     }
 
     fun isFree(p: Pt) = !blocked[cellOf(p)]
@@ -119,13 +128,15 @@ class FloorGrid(private val room: Room, private val guest: GuestProfile, val cel
         for (i in cells) minClear = minOf(minClear, clearance[i])
         // Smooth the staircase of grid steps into straight stretches, then count turns on that.
         val smooth = simplify(cells)
-        // Turns are counted and checked on the smoothed path, so only real turns count.
-        val turns = countTurns(smooth)
-        val checked = smooth.map { widestGridCellNear(it, cells) }
+        // Turns are counted and checked on the straightened path, at each turn's own cells.
+        val turnCells = turnPoints(smooth)
+        val turns = turnCells.size
         val doorFits = turnFitsNear(cells.first())
         val seatFits = turnFitsNear(cells.last())
-        if (turns > 0 && !turnsFit(checked)) {
-            val tight = tightestTurn(checked)
+        val gridPts = cells.map { centre(it % cols, it / cols) }
+        val tightestTurnCm = turnCells.minOfOrNull { turnSpace(smooth, it) }?.let { 2 * it }
+        if (turns > 0 && !turnsFit(smooth)) {
+            val tight = tightestTurn(smooth)
             return RouteResult(
                 false, smooth.map { centre(it % cols, it / cols) }, dist[goal], minClear, turns,
                 pinch = tight?.let { centre(it % cols, it / cols) },
@@ -133,18 +144,26 @@ class FloorGrid(private val room: Room, private val guest: GuestProfile, val cel
                 blockedByTurn = true,
                 turnAtDoorFits = doorFits,
                 turnAtSeatFits = seatFits,
+                gridPath = gridPts,
+                tightestTurnCm = tightestTurnCm,
+                doorTurnCm = 2 * bestClearanceWithin(cells.first()),
+                seatTurnCm = 2 * bestClearanceWithin(cells.last()),
             )
         }
         return RouteResult(
             true, smooth.map { centre(it % cols, it / cols) }, dist[goal], minClear, turns,
             turnAtDoorFits = doorFits, turnAtSeatFits = seatFits,
+            gridPath = gridPts,
+            tightestTurnCm = tightestTurnCm,
+            doorTurnCm = 2 * bestClearanceWithin(cells.first()),
+            seatTurnCm = 2 * bestClearanceWithin(cells.last()),
         )
     }
 
     /**
-     * Removes extra grid steps. First the staircase is straightened with Douglas-Peucker, which keeps
-     * the corners where the grid path turns instead of cutting them toward the walls. Then each
-     * result keeps the grid path's shape, so a corner is not pulled toward a wall.
+     * Straightens the staircase of grid steps with Douglas-Peucker, with a tolerance of one grid
+     * cell. Every point kept is a cell of the grid path, so the straightened route keeps the grid
+     * path's corners instead of cutting them toward the walls.
      */
     private fun simplify(cells: List<Int>, freeOnly: Boolean = true): List<Int> {
         if (cells.size < 3) return cells
@@ -160,15 +179,35 @@ class FloorGrid(private val room: Room, private val guest: GuestProfile, val cel
         val pa = centre(cells[a] % cols, cells[a] / cols)
         val pb = centre(cells[b] % cols, cells[b] / cols)
         var worst = -1
-        var worstD = SIMPLIFY_TOLERANCE_CM
+        var worstD = SIMPLIFY_TOLERANCE_CELLS * cellCm
         for (k in a + 1 until b) {
             val d = distanceToSegment(centre(cells[k] % cols, cells[k] / cols), pa, pb)
             if (d > worstD) { worstD = d; worst = k }
         }
-        if (worst < 0) return
-        keep[worst] = true
-        douglasPeucker(cells, a, worst, keep)
-        douglasPeucker(cells, worst, b, keep)
+        if (worst >= 0) {
+            keep[worst] = true
+            douglasPeucker(cells, a, worst, keep)
+            douglasPeucker(cells, worst, b, keep)
+            return
+        }
+        // The line stays within one cell of the grid path, but it may still cross a cell the grid
+        // path avoided. If its clearance falls more than one cell below the grid path's, keep the
+        // grid-path cell with the least clearance and split there.
+        var low = -1
+        var lowC = Double.POSITIVE_INFINITY
+        val steps = max(1, ceil(hypot(pb.x - pa.x, pb.y - pa.y) / (cellCm / 2)).toInt())
+        for (s in 0..steps) {
+            val t = s.toDouble() / steps
+            val c = clearanceAt(Pt(pa.x + (pb.x - pa.x) * t, pa.y + (pb.y - pa.y) * t))
+            if (c < lowC) { lowC = c; low = s }
+        }
+        val pathMin = (a..b).minOf { clearance[cells[it]] }
+        if (lowC >= pathMin - cellCm) return
+        val k = (a + 1 until b).minByOrNull { clearance[cells[it]] } ?: return
+        if (k == a || keep[k]) return
+        keep[k] = true
+        douglasPeucker(cells, a, k, keep)
+        douglasPeucker(cells, k, b, keep)
     }
 
     /** True when every cell the straight line from [a] to [b] passes through is free for the guest. */
@@ -184,6 +223,22 @@ class FloorGrid(private val room: Room, private val guest: GuestProfile, val cel
             if (!freeOnly && clearanceAt(p) < cellCm) return false
         }
         return true
+    }
+
+    /** Largest free radius among free cells within [END_MARGIN_CM] of [cell]. */
+    private fun bestClearanceWithin(cell: Int): Double {
+        var best = 0.0
+        val c0 = centre(cell % cols, cell / cols)
+        val reach = (END_MARGIN_CM / cellCm).toInt()
+        for (r in max(0, cell / cols - reach)..minOf(rows - 1, cell / cols + reach)) {
+            for (c in max(0, cell % cols - reach)..minOf(cols - 1, cell % cols + reach)) {
+                val i = r * cols + c
+                if (blocked[i]) continue
+                val p = centre(c, r)
+                if (hypot(p.x - c0.x, p.y - c0.y) <= END_MARGIN_CM) best = max(best, clearance[i])
+            }
+        }
+        return best
     }
 
     /** True when some cell within [END_MARGIN_CM] of [cell] has the guest's turning space. */
@@ -267,7 +322,7 @@ class FloorGrid(private val room: Room, private val guest: GuestProfile, val cel
 
     private fun tightestTurn(cells: List<Int>): Int? {
         val need = guest.turningDiameterCm / 2
-        return turnPoints(cells).filter { bestClearanceNear(cells[it]) < need - cellCm / 2 }.minByOrNull { bestClearanceNear(cells[it]) }?.let { cells[it] }
+        return turnPoints(cells).filter { turnSpace(cells, it) < need - cellCm / 2 }.minByOrNull { turnSpace(cells, it) }?.let { cells[it] }
     }
 
     /**
@@ -310,11 +365,23 @@ class FloorGrid(private val room: Room, private val guest: GuestProfile, val cel
             if (kotlin.math.abs(diff) > TURN_ANGLE_DEG) raw.add(i)
         }
         // Group neighbouring flagged points into one turn, kept at the middle of the group.
+        // Corners that turn the same way and lie within SAME_TURN_CM along the route are one turn.
+        fun side(i: Int): Int {
+            var a = i
+            while (a > 0 && arc[i] - arc[a] < span) a--
+            var b = i
+            while (b < n - 1 && arc[b] - arc[i] < span) b++
+            var diff = heading(i, b) - heading(a, i)
+            while (diff > 180) diff -= 360
+            while (diff < -180) diff += 360
+            return if (diff > 0) 1 else -1
+        }
         val turns = mutableListOf<Int>()
         var k = 0
         while (k < raw.size) {
             var j = k
-            while (j + 1 < raw.size && arc[raw[j + 1]] - arc[raw[j]] <= span) j++
+            while (j + 1 < raw.size && (arc[raw[j + 1]] - arc[raw[j]] <= span ||
+                    (arc[raw[j + 1]] - arc[raw[j]] <= SAME_TURN_CM && side(raw[j + 1]) == side(raw[j])))) j++
             turns.add(raw[(k + j) / 2])
             k = j + 1
         }
@@ -324,27 +391,25 @@ class FloorGrid(private val room: Room, private val guest: GuestProfile, val cel
 
     private fun countTurns(cells: List<Int>): Int = turnPoints(cells).size
 
-    /**
-     * The grid path rounds a corner over several cells, and the turning check reads the space where
-     * the direction changes. On the smoothed path the same corner is one sharp point, which can sit a
-     * cell or two closer to the wall. So each smoothed turn is checked at the widest grid-path cell
-     * within [TURN_MATCH_CM] of it.
-     */
-    private fun widestGridCellNear(turn: Int, grid: List<Int>): Int {
-        val p = centre(turn % cols, turn / cols)
-        var best = turn
-        for (g in grid) {
-            val q = centre(g % cols, g / cols)
-            if (hypot(q.x - p.x, q.y - p.y) <= TURN_MATCH_CM && clearance[g] > clearance[best]) best = g
-        }
-        return best
-    }
-
-    /** At each real turn, the guest needs turning space: free radius of half the turning diameter.
-     *  The space at a turn is the best free radius within one grid step of it. */
     private fun turnsFit(cells: List<Int>): Boolean {
         val need = guest.turningDiameterCm / 2
-        return turnPoints(cells).all { bestClearanceNear(cells[it]) >= need - cellCm / 2 }
+        return turnPoints(cells).all { turnSpace(cells, it) >= need - cellCm / 2 }
+    }
+
+    /**
+     * Free radius at a turn, read on the turn's own cells: the cells of the straightened route within
+     * half of [SAME_TURN_CM] before and after the turn, and their direct neighbours.
+     */
+    private fun turnSpace(cells: List<Int>, at: Int): Double {
+        val pts = cells.map { centre(it % cols, it / cols) }
+        var best = 0.0
+        for (j in cells.indices) {
+            var d = 0.0
+            if (j > at) for (k in at until j) d += hypot(pts[k + 1].x - pts[k].x, pts[k + 1].y - pts[k].y)
+            if (j < at) for (k in j until at) d += hypot(pts[k + 1].x - pts[k].x, pts[k + 1].y - pts[k].y)
+            if (d <= SAME_TURN_CM / 2) best = max(best, bestClearanceNear(cells[j]))
+        }
+        return best
     }
 
     private fun bestClearanceNear(cell: Int): Double {

@@ -22,7 +22,7 @@ fun mainApp(scope: SpatialAppScope) =
     with(scope) {
         DefaultWindowContainer {
             PicoTheme {
-                RoomWindow(Modifier.windowConstraints(minWidth = 1280.dp, minHeight = 800.dp))
+                RoomWindow(Modifier.windowConstraints(minWidth = 880.dp, minHeight = 800.dp))
             }
         }
         WindowContainer(

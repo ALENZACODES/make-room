@@ -13,7 +13,13 @@ sealed class ChairChange {
     data class Shift(override val chairId: String, val shiftCm: Double) : ChairChange()
 }
 
-data class MomentCheck(val moment: Moment, val toSeat: RouteResult, val backToDoor: RouteResult) {
+data class MomentCheck(
+    val moment: Moment,
+    val toSeat: RouteResult,
+    val backToDoor: RouteResult,
+    /** True when a clear space the guest's width by length fits beside the chosen seat. */
+    val seatSpaceFits: Boolean = true,
+) {
     val ok: Boolean get() = toSeat.found && backToDoor.found
     val minClearanceCm: Double get() = minOf(toSeat.minClearanceCm, backToDoor.minClearanceCm)
 }
@@ -35,6 +41,8 @@ data class DinnerResult(
     /** Best plan found, or null if no plan within the limits works. */
     val best: Plan?,
     val plansTried: Int,
+    /** The best working plan for each number of people asked, fewest people first. */
+    val ranked: List<Plan> = emptyList(),
 )
 
 private val noRoute = RouteResult(false, emptyList(), 0.0, 0.0, 0)
@@ -67,9 +75,10 @@ class DinnerSolver(private val room: Room, private val guest: GuestProfile, priv
         val memoKey = seat.id to polys
         if (!explain) memo[memoKey]?.let { return it.copy(moment = moment) }
         val approach = approachPoint(seat, grid)
+        val spaceFits = approach != null && seatSpaceFits(seat, approach, polys)
         if (!explain) {
             val result = if (approach == null) MomentCheck(moment, noRoute, noRoute)
-            else MomentCheck(moment, grid.route(room.entrance, approach), grid.route(approach, room.entrance))
+            else MomentCheck(moment, grid.route(room.entrance, approach), grid.route(approach, room.entrance), spaceFits)
             memo[memoKey] = result
             return result
         }
@@ -77,7 +86,26 @@ class DinnerSolver(private val room: Room, private val guest: GuestProfile, priv
         val back = seat.depthCm / 2 + guest.widthCm / 2
         val stop = approach ?: Pt(seat.centre.x + away.x * back, seat.centre.y + away.y * back)
         fun go(a: Pt, b: Pt): RouteResult = grid.route(a, b).let { if (it.found || it.path.isNotEmpty()) it else grid.blockedRoute(a, b) }
-        return MomentCheck(moment, go(room.entrance, stop), go(stop, room.entrance))
+        return MomentCheck(moment, go(room.entrance, stop), go(stop, room.entrance), spaceFits)
+    }
+
+    /**
+     * Checks a clear space the guest's width by length at the seat stop, lined up with the chair:
+     * the width runs along the table edge and the length runs away from the table. Every corner and
+     * edge midpoint of the rectangle must be clear of the raw furniture, chairs and walls.
+     */
+    private fun seatSpaceFits(seat: Chair, stop: Pt, polys: List<List<Pt>>): Boolean {
+        val away = rotate(Pt(0.0, 1.0), seat.facingDeg)
+        val side = rotate(Pt(1.0, 0.0), seat.facingDeg)
+        val hw = guest.widthCm / 2
+        val hl = guest.lengthCm / 2
+        for (u in listOf(-1.0, 0.0, 1.0)) for (v in listOf(-1.0, 0.0, 1.0)) {
+            if (u == 0.0 && v == 0.0) continue
+            val p = Pt(stop.x + side.x * u * hw + away.x * v * hl, stop.y + side.y * u * hw + away.y * v * hl)
+            if (p.x < 0 || p.y < 0 || p.x > room.widthCm || p.y > room.depthCm) return false
+            for (poly in polys) if (distanceToPolygon(p, poly) <= 0.0) return false
+        }
+        return true
     }
 
     /**
@@ -121,12 +149,16 @@ class DinnerSolver(private val room: Room, private val guest: GuestProfile, priv
         }
 
         var best: Plan? = null
+        val byPeople = sortedMapOf<Int, Plan>()
         for (c in candidates) {
             val plan = Plan(c, Moment.entries.map { check(it, seat, c) })
             if (!plan.works) continue
             if (best == null || better(plan, best)) best = plan
+            val k = plan.peopleAsked
+            val old = byPeople[k]
+            if (old == null || better(plan, old)) byPeople[k] = plan
         }
-        return DinnerResult(seatId, current, best, candidates.size)
+        return DinnerResult(seatId, current, best, candidates.size, byPeople.values.toList())
     }
 
     /** Fewer people asked first, then less furniture movement, then more spare clearance. */

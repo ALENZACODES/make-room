@@ -13,7 +13,7 @@ class SmoothRouteAndEndTurnTest {
                 for (m in Moment.entries) {
                     val c = DinnerSolver(room, guest).check(m, seat, emptyList(), explain = true)
                     for (r in listOf(c.toSeat, c.backToDoor)) {
-                        if (r.found) assertTrue(room.id + " " + seat.id + " " + m + " points " + r.path.size, r.path.size <= 12)
+                        if (r.found) assertTrue(room.id + " " + seat.id + " " + m + " points " + r.path.size, r.path.size <= 16)
                     }
                 }
             }
