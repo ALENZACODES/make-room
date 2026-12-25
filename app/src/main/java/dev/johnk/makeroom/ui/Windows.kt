@@ -292,6 +292,7 @@ private fun ModelWindow() {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(860.dp)
                     .padding(horizontal = 10.dp, vertical = 2.dp)
                     .background(Palette.white, RoundedCornerShape(12.dp))
                     .padding(horizontal = 14.dp, vertical = 4.dp),
@@ -320,7 +321,7 @@ private fun ModelWindow() {
                 val tuckedNow = scene.chairs.filter { it.keptTucked }.map { it.chair.id }.toSet()
                 val tucksDone = state.recommendedTucks().isNotEmpty() && state.recommendedTucks().all { it in tuckedNow }
                 BasicText(
-                    text = if (tucksDone && verdict.turningShort) "Path open · Door turn short" else if (tucksDone) "Path open · Door turn fits" else verdict.overall,
+                    text = if (tucksDone && verdict.turningShort) "Path open · Door turn short" else if (tucksDone) "Path open · Door turn fits" else if (issue?.blockedByTurn == true) "Route blocked at B3" else verdict.overall,
                     style = TextStyle(
                         color = if (!scene.check.ok || verdict.turningShort) Palette.red else Palette.navy,
                         fontSize = 62.sp,
@@ -334,6 +335,12 @@ private fun ModelWindow() {
                         fontSize = 55.sp,
                         fontWeight = FontWeight.Bold,
                     ),
+                )
+                BasicText(
+                    text = dev.johnk.makeroom.core.Moment.entries.joinToString("   ") { m ->
+                        m.label + if (state.sceneFor(m).check.ok) " ✓" else " ✗"
+                    },
+                    style = TextStyle(color = Palette.navy, fontSize = 46.sp, fontWeight = FontWeight.Bold),
                 )
                 if (widthShort && !scene.check.ok) {
                     BasicText(
@@ -369,7 +376,7 @@ private fun ModelWindow() {
                     )
                 }
                 if (doorFree > 1.0) BasicText(
-                    text = if (tucksDone && verdict.turningShort) "Door turn · " + cm1(doorFree) + " / " + cm1(turnNeed) + " cm" else if (tucksDone) "Door turn · " + cm1(doorFree) + " / " + cm1(turnNeed) + " cm · " + cm1(doorFree - turnNeed) + " cm spare" else verdict.turning,
+                    text = if (tucksDone && verdict.turningShort) "Door turn · " + cm1(doorFree) + " / " + cm1(turnNeed) + " cm" else if (tucksDone) "Door turn · " + cm1(doorFree) + " / " + cm1(turnNeed) + " cm · " + cm1(doorFree - turnNeed) + " cm spare" else if (verdict.turningShort) "Door turn · " + cm1(turnNeed - doorFree) + " cm short" else if (doorFree > 1.0) "Door turn · " + cm1(doorFree - turnNeed) + " cm spare" else verdict.turning,
                     style = TextStyle(
                         color = if (verdict.turningShort) Palette.red else Palette.navy,
                         fontSize = 52.sp,
@@ -440,20 +447,20 @@ private fun ModelWindow() {
                     )
                     if (applied) {
                         BasicText(
-                            text = if (state.previewPlan) "Hide moves" else "Review moves",
-                            modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(50.dp)).background(Palette.white, RoundedCornerShape(50.dp)).clickable {
+                            text = if (state.previewPlan) "Hide moves" else if (state.a3SlideCm != 0.0) "Review solution" else "Review moves",
+                            modifier = (if (state.a3SlideCm != 0.0 && !state.previewPlan) Modifier.background(Palette.navy, RoundedCornerShape(50.dp)) else Modifier.border(2.dp, Palette.navy, RoundedCornerShape(50.dp)).background(Palette.white, RoundedCornerShape(50.dp))).clickable {
                                 state.setPreview(!state.previewPlan)
                             }.padding(horizontal = 14.dp, vertical = 6.dp),
-                            style = TextStyle(color = Palette.navy, fontSize = 57.sp, fontWeight = FontWeight.Bold),
+                            style = TextStyle(color = if (state.a3SlideCm != 0.0 && !state.previewPlan) Palette.white else Palette.navy, fontSize = 57.sp, fontWeight = FontWeight.Bold),
                         )
                     }
                     if (applied && remaining.isEmpty() && (verdict.turningShort || state.a3SlideCm != 0.0)) {
                         BasicText(
                             text = if (state.a3SlideCm != 0.0) "Slide A3 back" else "Slide A3 20 cm",
-                            modifier = Modifier.background(Palette.navy, RoundedCornerShape(50.dp)).clickable {
+                            modifier = (if (state.a3SlideCm != 0.0) Modifier.border(2.dp, Palette.navy, RoundedCornerShape(50.dp)).background(Palette.white, RoundedCornerShape(50.dp)) else Modifier.background(Palette.navy, RoundedCornerShape(50.dp))).clickable {
                                 state.toggleA3Slide()
                             }.padding(horizontal = 14.dp, vertical = 6.dp),
-                            style = TextStyle(color = Palette.white, fontSize = 57.sp, fontWeight = FontWeight.Bold),
+                            style = TextStyle(color = if (state.a3SlideCm != 0.0) Palette.navy else Palette.white, fontSize = 57.sp, fontWeight = FontWeight.Bold),
                         )
                     }
                 }
@@ -481,7 +488,7 @@ private fun ModelWindow() {
                 if (state.whyOpen) {
                     // One short line, so the panel stays low enough that the back chair labels stay in view.
                     val names = state.recommendedTucks().joinToString(", ")
-                    val why = "All 16 layouts with fewer changes failed. Tucking " + names + " opens the route across all four moments."
+                    val why = "All 16 layouts with fewer changes failed. Tucking " + names + " opens the route across all four moments. The 20 cm slide then clears the door turn."
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -677,8 +684,8 @@ private fun footprintPlate(parent: Entity, widthM: Float, depthM: Float): Entity
     val mat = UnlitMaterial.create(BlendingMode.OPAQUE)
     mat.setBaseColor(Color4.fromSRGBHex("#FFFFFF"))
     mat.setBaseColorTexture(TextureResource.create(bmp))
-    val w = (if (widthM > 0.01f) widthM else 0.046f) * 1.1f
-    val d = (if (depthM > 0.01f) depthM else 0.044f) * 1.1f
+    val w = (if (widthM > 0.01f) widthM else 0.046f) * 1.35f
+    val d = (if (depthM > 0.01f) depthM else 0.044f) * 1.35f
     val plate = ModelEntity(MeshResource.createPlane(w, d, 0.002f), mat)
     plate.setName("make-room-label")
     check(parent.addChild(plate))
@@ -1489,7 +1496,7 @@ private fun updateChairs(
             "Door turn · " + cm1(-short) + " cm spare"
         }
         val text = cm1(freeCm) + " / " + cm1(needCm) + " cm"
-        val tag = widePlate(layer, head, text, short > 0.05)
+        val tag = widePlate(layer, head, "", short > 0.05)
         // Put the measurement plate in front of the circle, clear of both rings,
         // and join it to the outer ring with a thin leader line.
         val outerR = if (needCm > freeCm + 0.05) needCm / 2.0 else radius
@@ -1552,7 +1559,7 @@ private fun updateChairs(
         val layer = Entity()
         val foot = footprintPlate(layer, footW.toFloat(), footD.toFloat())
         foot.editPose {
-            position = positionOf(to, 8.0)
+            position = positionOf(to, 14.0)
             eulerAngles = EulerAngles(modelAngle(-90.0), 0f, 0f)
             scaleVector = Vector3(1f, 1f, 1f)
         }
@@ -1562,7 +1569,7 @@ private fun updateChairs(
             position = positionOf(Pt(to.x - 62.0, to.y - 70.0), 74.0)
             scaleVector = Vector3(1.05f, 0.95f, 1f)
         }
-        val tag = arrowLabel(layer, "← 20 cm")
+        val tag = arrowLabel(layer, "20 cm left")
         val midPt = Pt((from.x + to.x) / 2.0, (from.y + to.y) / 2.0)
         tag.editPose {
             // In the clear gap in front of A3 and the destination, below the chair seats.
@@ -1767,9 +1774,9 @@ fun show(
         val lift = if (piece.getName() == "make-room-close" || piece.getParent()?.getName() == "make-room-close") 0f else 0.02f
         pose.position = Vector3(base.x, base.y * c - base.z * sn + lift - 0.055f, base.y * sn + base.z * c)
         pose.eulerAngles = EulerAngles(baseRot.pitch + modelAngle(VIEW_PITCH), baseRot.yaw, baseRot.roll)
-        // Why adds a section to the panel and shortens the model area. Pull the model back so the top labels stay in view.
+        // The model view keeps the full window, so Why does not move or resize the model.
         val fit = 1f
-        pose.position = Vector3(pose.position.x * fit, pose.position.y * fit - (if (whyOpen) 0.02f else 0f), pose.position.z * fit)
+        pose.position = Vector3(pose.position.x * fit, pose.position.y * fit, pose.position.z * fit)
         // Scale each top-level piece about its own centre, from its saved size, so repeated draws do not shrink it.
         val baseScale = baseScales.getOrPut(piece) { pose.scaleVector }
         pose.scaleVector = if (fit != 1f) Vector3(baseScale.x * fit, baseScale.y * fit, baseScale.z * fit) else baseScale
