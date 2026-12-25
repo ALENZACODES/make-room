@@ -193,6 +193,10 @@ object DinnerState {
     var handTucked by mutableStateOf<Set<String>>(emptySet())
         private set
 
+    /** Sideways slide of A3, in centimetres. 20 cm clears the door turn after the three tucks. */
+    var a3SlideCm by mutableStateOf(0.0)
+        private set
+
     private val tuckHistory = dev.johnk.makeroom.core.TuckHistory()
 
     /** True when a tuck, a restore or showing the plan can be undone. */
@@ -209,7 +213,7 @@ object DinnerState {
     }
 
     private fun rememberTuckState() {
-        tuckHistory.remember(handTucked, showPlan)
+        tuckHistory.remember(handTucked, showPlan, a3SlideCm)
         canUndo = true
     }
 
@@ -237,6 +241,12 @@ fun toggleTucked(id: String) {
         previewPlan = shown && result?.best != null
     }
 
+    /** Slides A3 20 cm along the table, or puts it back. Undo returns to the state before the slide. */
+    fun toggleA3Slide() {
+        rememberTuckState()
+        a3SlideCm = if (a3SlideCm == 0.0) 20.0 else 0.0
+    }
+
     /** Chair ids the recommended plan asks to keep tucked in. */
     fun recommendedTucks(): List<String> =
         result?.best?.changes?.filterIsInstance<ChairChange.KeepTucked>()?.map { it.chairId } ?: emptyList()
@@ -260,6 +270,7 @@ fun toggleTucked(id: String) {
         val last = tuckHistory.undo() ?: return
         handTucked = last.first
         showPlan = last.second && result?.best != null
+        a3SlideCm = last.third
         canUndo = tuckHistory.canUndo
     }
 
@@ -267,6 +278,7 @@ fun toggleTucked(id: String) {
         tuckHistory.clear()
         canUndo = false
         whyOpen = false
+        a3SlideCm = 0.0
     }
 
 
@@ -309,18 +321,20 @@ fun toggleTucked(id: String) {
     /** The drawn scene for [m], with the same plan or hand-tucked chairs as the current moment. */
     fun sceneFor(m: Moment): SceneSnapshot {
         val base = if (showPlan) result?.best?.changes ?: emptyList() else emptyList()
-        val changes = base.filterNot { it.chairId in handTucked } + handTucked.sorted().map { ChairChange.KeepTucked(it) }
+        val changes = base.filterNot { it.chairId in handTucked } + handTucked.sorted().map { ChairChange.KeepTucked(it) } +
+            if (a3SlideCm != 0.0) listOf(ChairChange.Shift("A3", a3SlideCm)) else emptyList()
         val scene = scenes.getOrPut(room.id + guest) { DinnerScene(room, guest) }
-        return scene.snapshot(m, seatId, changes, (showPlan && result?.best != null) || handTucked.isNotEmpty())
+        return scene.snapshot(m, seatId, changes, (showPlan && result?.best != null) || handTucked.isNotEmpty() || a3SlideCm != 0.0)
     }
 
     fun scene(): SceneSnapshot {
         val base = if (showPlan) result?.best?.changes ?: emptyList() else emptyList()
-        val changes = base.filterNot { it.chairId in handTucked } + handTucked.sorted().map { ChairChange.KeepTucked(it) }
+        val changes = base.filterNot { it.chairId in handTucked } + handTucked.sorted().map { ChairChange.KeepTucked(it) } +
+            if (a3SlideCm != 0.0) listOf(ChairChange.Shift("A3", a3SlideCm)) else emptyList()
         val key = listOf(room.id, guest, seatId, moment, showPlan, changes).toString()
         sceneCache?.let { if (it.first == key) return it.second }
         val scene = scenes.getOrPut(room.id + guest) { DinnerScene(room, guest) }
-        val snap = scene.snapshot(moment, seatId, changes, (showPlan && result?.best != null) || handTucked.isNotEmpty())
+        val snap = scene.snapshot(moment, seatId, changes, (showPlan && result?.best != null) || handTucked.isNotEmpty() || a3SlideCm != 0.0)
         sceneCache = key to snap
         return snap
     }

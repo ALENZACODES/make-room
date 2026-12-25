@@ -5,18 +5,18 @@ package dev.johnk.makeroom.core
  * Each entry is the tucked set and whether the plan was shown before a change.
  */
 class TuckHistory {
-    private val entries = mutableListOf<Pair<Set<String>, Boolean>>()
+    private val entries = mutableListOf<Triple<Set<String>, Boolean, Double>>()
 
     val canUndo: Boolean get() = entries.isNotEmpty()
 
     val size: Int get() = entries.size
 
-    fun remember(tucked: Set<String>, planShown: Boolean) {
-        entries.add(tucked.toSet() to planShown)
+    fun remember(tucked: Set<String>, planShown: Boolean, slideCm: Double = 0.0) {
+        entries.add(Triple(tucked.toSet(), planShown, slideCm))
         if (entries.size > 40) entries.removeAt(0)
     }
 
-    fun undo(): Pair<Set<String>, Boolean>? = if (entries.isEmpty()) null else entries.removeAt(entries.size - 1)
+    fun undo(): Triple<Set<String>, Boolean, Double>? = if (entries.isEmpty()) null else entries.removeAt(entries.size - 1)
 
     /** Whether the explanation of the three-chair plan is open. Opening it does not change the undo steps. */
     var whyShown: Boolean = false

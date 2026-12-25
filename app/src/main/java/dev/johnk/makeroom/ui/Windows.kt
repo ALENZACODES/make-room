@@ -348,6 +348,8 @@ private fun ModelWindow() {
                                 } else if (remaining.isNotEmpty()) {
                                     " · " + remaining.mapIndexed { i, id -> (i + 1).toString() + " Tuck " + id }.joinToString(", ")
                                 } else ""
+                        } else if (moves > 0 && remaining.isEmpty() && state.a3SlideCm != 0.0) {
+                            moves.toString() + " tucks + 1 slide"
                         } else if (moves > 0 && remaining.isEmpty()) {
                             moves.toString() + " of " + moves + " moves applied"
                         } else if (state.showPlan && allOpen) {
@@ -368,7 +370,7 @@ private fun ModelWindow() {
                 )
                 if (verdict.turningShort && !state.whyOpen && verdict.moves != null) {
                     BasicText(
-                        text = "The three tucks do not clear the door turn. Sliding A3 20 cm does.",
+                        text = "The three tucks do not clear the door turn. Slide A3 20 cm to clear it.",
                         style = TextStyle(color = Palette.navy, fontSize = 36.sp),
                     )
                 }
@@ -403,6 +405,15 @@ private fun ModelWindow() {
                             text = if (state.previewPlan) "Hide moves" else "Review moves",
                             modifier = Modifier.background(Palette.navy, RoundedCornerShape(10.dp)).clickable {
                                 state.setPreview(!state.previewPlan)
+                            }.padding(horizontal = 14.dp, vertical = 10.dp),
+                            style = TextStyle(color = Palette.white, fontSize = 44.sp, fontWeight = FontWeight.Bold),
+                        )
+                    }
+                    if (applied && remaining.isEmpty() && (verdict.turningShort || state.a3SlideCm != 0.0)) {
+                        BasicText(
+                            text = if (state.a3SlideCm != 0.0) "Slide A3 back" else "Slide A3 20 cm",
+                            modifier = Modifier.background(Palette.navy, RoundedCornerShape(10.dp)).clickable {
+                                state.toggleA3Slide()
                             }.padding(horizontal = 14.dp, vertical = 10.dp),
                             style = TextStyle(color = Palette.white, fontSize = 44.sp, fontWeight = FontWeight.Bold),
                         )

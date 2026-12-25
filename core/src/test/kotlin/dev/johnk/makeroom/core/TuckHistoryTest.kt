@@ -12,8 +12,8 @@ class TuckHistoryTest {
         val h = TuckHistory()
         h.remember(emptySet(), false)
         h.remember(setOf("A2"), false)
-        assertEquals(setOf("A2") to false, h.undo())
-        assertEquals(emptySet<String>() to false, h.undo())
+        assertEquals(Triple(setOf("A2"), false, 0.0), h.undo())
+        assertEquals(Triple(emptySet<String>(), false, 0.0), h.undo())
         assertFalse(h.canUndo)
         assertNull(h.undo())
     }
@@ -22,7 +22,7 @@ class TuckHistoryTest {
     fun undoAfterShowingThePlanReturnsToTheHandChangesBeforeIt() {
         val h = TuckHistory()
         h.remember(setOf("A2", "A3"), false)
-        assertEquals(setOf("A2", "A3") to false, h.undo())
+        assertEquals(Triple(setOf("A2", "A3"), false, 0.0), h.undo())
     }
 
     @Test
@@ -34,11 +34,18 @@ class TuckHistoryTest {
         h.setWhyShown(true)
         assertTrue(h.whyShown)
         assertTrue(h.canUndo)
-        assertEquals(setOf("A2", "A3") to false, h.undo())
-        assertEquals(setOf("A2") to false, h.undo())
+        assertEquals(Triple(setOf("A2", "A3"), false, 0.0), h.undo())
+        assertEquals(Triple(setOf("A2"), false, 0.0), h.undo())
         h.setWhyShown(false)
-        assertEquals(emptySet<String>() to false, h.undo())
+        assertEquals(Triple(emptySet<String>(), false, 0.0), h.undo())
         assertFalse(h.canUndo)
+    }
+
+    @Test
+    fun undoAfterTheA3SlideRestoresTheThreeTucks() {
+        val h = TuckHistory()
+        h.remember(setOf("A2", "A3", "B3"), false, 0.0)
+        assertEquals(Triple(setOf("A2", "A3", "B3"), false, 0.0), h.undo())
     }
 
     @Test
