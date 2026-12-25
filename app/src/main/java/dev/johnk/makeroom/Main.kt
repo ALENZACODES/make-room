@@ -13,10 +13,11 @@ import dev.johnk.makeroom.ui.MoveSheetWindow
 import dev.johnk.makeroom.ui.RoomWindow
 import dev.johnk.makeroom.ui.TIMELINE_WINDOW
 import dev.johnk.makeroom.ui.TimelineWindow
+import dev.johnk.makeroom.ui.registerModelWindow
 
 /**
- * Three windows: the Room in the middle, the Timeline to its left and the Move Sheet to its right.
- * The Timeline and Move Sheet open beside the Room. The life-size view is a view mode inside the Room.
+ * The Room opens with the Timeline and Move Sheet beside it.
+ * The tabletop model opens separately when requested.
  */
 fun mainApp(scope: SpatialAppScope) =
     with(scope) {
@@ -53,4 +54,6 @@ fun mainApp(scope: SpatialAppScope) =
                 MoveSheetWindow(Modifier.windowConstraints(minWidth = 600.dp, minHeight = 800.dp))
             }
         }
+
+        registerModelWindow()
 }

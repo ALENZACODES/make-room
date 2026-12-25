@@ -28,6 +28,35 @@ import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.SegmentSlider
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
+import com.pico.spatial.core.container.SpatialViewContent
+import com.pico.spatial.core.ecs.*
+import com.pico.spatial.core.ecs.resource.*
+import com.pico.spatial.core.math.Color4
+import com.pico.spatial.core.math.EulerAngles
+import com.pico.spatial.core.math.Vector3
+import com.pico.spatial.ui.foundation.content.SpatialView
+import com.pico.spatial.ui.foundation.dsl.Form
+import com.pico.spatial.ui.foundation.dsl.SpatialAppScope
+import com.pico.spatial.ui.foundation.dsl.WindowContainer
+import com.pico.spatial.ui.foundation.dsl.WindowContainerSize
+import com.pico.spatial.ui.foundation.gesture.TargetEntity
+import com.pico.spatial.ui.foundation.gesture.detectSpatialTapGesture
+import com.pico.spatial.ui.platform.LengthUnit
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.sp
+import dev.johnk.makeroom.core.BoxKind
+import dev.johnk.makeroom.core.Pt
+import dev.johnk.makeroom.core.Room
+import dev.johnk.makeroom.core.SceneSnapshot
+import dev.johnk.makeroom.core.boxes
 import dev.johnk.makeroom.core.Ada2010
 import dev.johnk.makeroom.core.ChairChange
 import dev.johnk.makeroom.core.DinnerResult
@@ -41,6 +70,558 @@ const val TIMELINE_WINDOW = "TimelineWindow"
 const val LIFE_SIZE_READY = true
 
 const val MOVE_SHEET_WINDOW = "MoveSheetWindow"
+
+private const val MODEL_WINDOW = "ModelWindow"
+
+private const val MODEL_SCALE = 0.1
+private const val METRES_PER_CM = MODEL_SCALE / 100.0
+
+// Change this only if the device expects radians.
+private const val USE_DEGREES = true
+
+internal fun SpatialAppScope.registerModelWindow() {
+    WindowContainer(
+        id = MODEL_WINDOW,
+        form = Form.Volumetric,
+        properties = {
+            defaultSize = WindowContainerSize(
+                0.6f,
+                0.6f,
+                0.6f,
+                LengthUnit.Meters,
+            )
+            enableMaterialBackground = false
+        },
+    ) {
+        ModelWindow()
+    }
+}
+
+@Composable
+private fun ModelWindow() {
+    val state = DinnerState
+    val room = state.room
+    val scene = state.scene()
+    val guestWidthCm = state.guest.widthCm
+    val select: (String) -> Unit = { state.chooseSeat(it) }
+
+    key(room) {
+        val canvas = remember { mutableStateOf(false) }
+
+        Box(Modifier.fillMaxSize()) {
+            if (canvas.value) {
+                BoxModelView(
+                    room = room,
+                    scene = scene,
+                    guestWidthCm = guestWidthCm,
+                    onBoxTap = select,
+                    modifier = Modifier.fillMaxSize(),
+                    mode = RoomViewMode.MODEL,
+                    yawDeg = 35.0,
+                    pitchDeg = 35.0,
+                    doorWidthCm = 90.0,
+                )
+            } else {
+                val model = remember { Tabletop(room) }
+                val context = LocalContext.current
+
+                DisposableEffect(model) {
+                    onDispose {
+                        model.clear()
+                    }
+                }
+
+                fun drawModel(content: SpatialViewContent) {
+                    try {
+                        model.show(content, scene, guestWidthCm)
+                    } catch (_: Exception) {
+                        canvas.value = true
+                    }
+                }
+
+                SpatialView(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(model, context) {
+                            detectSpatialTapGesture(
+                                context,
+                                TargetEntity.any(),
+                            ) { tap ->
+                                model.chairFor(tap.targetEntity)
+                                    ?.let(select)
+                            }
+                        },
+                    initial = { content, _ ->
+                        drawModel(content)
+                    },
+                    update = { content, _ ->
+                        drawModel(content)
+                    },
+                )
+
+                val issue = scene.blockedLeg()
+
+                if (!state.solving && issue?.pinch != null) {
+                    BasicText(
+                        text = cm1(issue.gapCm) + " cm here, " +
+                            cm1(guestWidthCm) + " cm needed",
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .background(
+                                Palette.white,
+                                RoundedCornerShape(10.dp),
+                            )
+                            .padding(12.dp),
+                        style = TextStyle(
+                            color = Palette.red,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                    )
+                }
+            }
+
+            BasicText(
+                text = if (canvas.value) {
+                    "Try 3D model again"
+                } else {
+                    "Use canvas"
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Palette.white,
+                        RoundedCornerShape(10.dp),
+                    )
+                    .clickable {
+                        canvas.value = !canvas.value
+                    }
+                    .padding(12.dp),
+                style = TextStyle(
+                    color = Palette.navy,
+                    fontSize = 18.sp,
+                ),
+            )
+        }
+    }
+}
+
+private fun modelAngle(degrees: Double): Float =
+    if (USE_DEGREES) {
+        degrees.toFloat()
+    } else {
+        Math.toRadians(degrees).toFloat()
+    }
+
+private fun modelVector(
+    x: Double,
+    y: Double,
+    z: Double,
+): Vector3 = Vector3(
+    x.toFloat(),
+    y.toFloat(),
+    z.toFloat(),
+)
+
+private fun Entity.editPose(
+    edit: TransformComponent.() -> Unit,
+) {
+    val pose = components.get(TransformComponent::class.java)
+        ?: TransformComponent()
+
+    pose.edit()
+    components.set(pose)
+}
+
+/**
+ * Each chair owns its translation and its seat material.
+ * All six child meshes keep their local transforms.
+ */
+private class ChairNode(
+    val parent: Entity,
+    val finish: UnlitMaterial,
+) {
+    var centre: Pt? = null
+    var tint: String? = null
+}
+
+/**
+ * One tabletop belongs to one room and one spatial view.
+ */
+private class Tabletop(
+    private val room: Room,
+) {
+    private val mesh by lazy {
+        MeshResource.createBox(
+            Vector3(1f, 1f, 1f),
+            0f,
+        )
+    }
+
+    private val paints = mutableMapOf<String, UnlitMaterial>()
+    private val chairs = mutableMapOf<String, ChairNode>()
+    private val targets = mutableMapOf<Entity, String>()
+
+    private var owner: SpatialViewContent? = null
+    private var root: Entity? = null
+    private var marks: Entity? = null
+
+    private var lastScene: SceneSnapshot? = null
+    private var lastWidth = 0.0
+
+    private fun solid(hex: String): UnlitMaterial =
+        paints.getOrPut(hex) {
+            UnlitMaterial.create(BlendingMode.OPAQUE).apply {
+                setBaseColor(Color4.fromSRGBHex(hex))
+            }
+        }
+
+    private val band by lazy {
+        try {
+            UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
+                setBaseColor(
+                    Color4.fromSRGBHex(Layer3D.BAND.hex),
+                )
+                setOpacity(0.25f)
+            }
+        } catch (_: Exception) {
+            solid("#D5DFEE")
+        }
+    }
+
+    /**
+     * Convert a point in room centimetres to tabletop metres.
+     * The entrance wall is on the positive Z side.
+     */
+    private fun positionOf(
+        point: Pt,
+        upCm: Double,
+    ): Vector3 = modelVector(
+        (point.x - room.widthCm / 2) * METRES_PER_CM,
+        upCm * METRES_PER_CM,
+        (room.depthCm / 2 - point.y) * METRES_PER_CM,
+    )
+
+    /**
+     * Every visible object shares the same unit box mesh.
+     * Dimensions and translation are already in metres.
+     */
+    private fun box(
+        parent: Entity,
+        paint: UnlitMaterial,
+        centre: Vector3,
+        size: Vector3,
+        yaw: Double,
+    ): Entity {
+        val part = ModelEntity(mesh, paint)
+
+        part.editPose {
+            position = centre
+            scaleVector = size
+            eulerAngles = EulerAngles(
+                0f,
+                modelAngle(yaw),
+                0f,
+            )
+        }
+
+        check(parent.addChild(part))
+        return part
+    }
+
+    /**
+     * Walls and floor markings arrive in full-size centimetres.
+     */
+    private fun piece(
+        parent: Entity,
+        p: FloorPiece,
+    ) {
+        val layer = p.layer
+        val m = METRES_PER_CM
+
+        val paint = if (layer == Layer3D.BAND) {
+            band
+        } else {
+            solid(layer.hex)
+        }
+
+        box(
+            parent = parent,
+            paint = paint,
+            centre = positionOf(p.centre, layer.up),
+            size = modelVector(
+                p.length * m,
+                layer.height * m,
+                p.width * m,
+            ),
+            yaw = p.yaw,
+        )
+    }
+
+    /**
+     * Build the permanent room geometry once.
+     */
+    private fun build(
+        parent: Entity,
+        scene: SceneSnapshot,
+    ) {
+        val boxes = scene.boxes(
+            room,
+            scale = MODEL_SCALE,
+        )
+
+        // The core has already scaled these dimensions.
+        for (b in boxes) {
+            val hex = when (b.kind) {
+                BoxKind.FLOOR -> "#F8F9FB"
+
+                BoxKind.TABLE -> {
+                    if (b.id == "table") {
+                        "#CED3D9"
+                    } else {
+                        "#939DA9"
+                    }
+                }
+
+                BoxKind.FURNITURE -> "#B8C1CB"
+
+                else -> continue
+            }
+
+            box(
+                parent = parent,
+                paint = solid(hex),
+                centre = modelVector(b.cx, b.cy, b.cz),
+                size = modelVector(b.sx, b.sy, b.sz),
+                yaw = b.rotationDeg,
+            )
+        }
+
+        room.modelWalls().forEach {
+            piece(parent, it)
+        }
+
+        val byId = boxes.associateBy { it.id }
+
+        for (placement in scene.chairs) {
+            val id = placement.chair.id
+            val seat = byId.getValue(id)
+
+            val group = Entity()
+            check(parent.addChild(group))
+
+            val finish = UnlitMaterial.create(
+                BlendingMode.OPAQUE,
+            )
+
+            val node = ChairNode(group, finish)
+            chairs[id] = node
+            targets[group] = id
+
+            val partIds = listOf(
+                id,
+                "$id-back",
+            ) + List(4) { "$id-leg$it" }
+
+            for (partId in partIds) {
+                val b = byId.getValue(partId)
+
+                val paint = if (
+                    partId == id || partId == "$id-back"
+                ) {
+                    finish
+                } else {
+                    solid("#7D8A9A")
+                }
+
+                // The chair origin sits on the floor beneath
+                // the seat centre. Child offsets stay constant.
+                val child = box(
+                    parent = group,
+                    paint = paint,
+                    centre = modelVector(
+                        b.cx - seat.cx,
+                        b.cy,
+                        b.cz - seat.cz,
+                    ),
+                    size = modelVector(
+                        b.sx,
+                        b.sy,
+                        b.sz,
+                    ),
+                    yaw = b.rotationDeg,
+                )
+
+                child.components.set(InteractableComponent())
+                targets[child] = id
+            }
+
+            // Generate collision shapes only for chair meshes.
+            group.createCollisionShapes(true)
+        }
+    }
+
+    /**
+     * A tap can report the mesh or its containing chair.
+     */
+    fun chairFor(hit: Entity?): String? {
+        var node = hit
+
+        while (node != null) {
+            targets[node]?.let { return it }
+            node = node.getParent()
+        }
+
+        return null
+    }
+
+    /**
+     * Chair movement changes only the parent translation.
+     * Selection and tucked status change the chair material.
+     */
+    private fun updateChairs(scene: SceneSnapshot) {
+        for (placement in scene.chairs) {
+            val id = placement.chair.id
+            val node = chairs.getValue(id)
+
+            if (node.centre != placement.centre) {
+                node.parent.editPose {
+                    position = positionOf(
+                        placement.centre,
+                        0.0,
+                    )
+                }
+
+                node.centre = placement.centre
+            }
+
+            val tint = when {
+                placement.isGuestSeat -> "#011F5B"
+                placement.keptTucked -> "#697E99"
+                else -> "#AFB9C5"
+            }
+
+            if (node.tint != tint) {
+                node.finish.setBaseColor(
+                    Color4.fromSRGBHex(tint),
+                )
+
+                node.tint = tint
+            }
+        }
+    }
+
+    /**
+     * Floor markings have their own replaceable parent.
+     */
+    private fun updateMarks(
+        parent: Entity,
+        scene: SceneSnapshot,
+        guestWidthCm: Double,
+    ) {
+        val previous = lastScene
+
+        if (
+            previous != null &&
+            previous.check == scene.check &&
+            previous.cellCm == scene.cellCm &&
+            previous.blockedCells == scene.blockedCells &&
+            lastWidth == guestWidthCm
+        ) {
+            return
+        }
+
+        marks?.let { old ->
+            parent.removeChild(old)
+            old.destroy(true)
+        }
+
+        val layer = Entity()
+        marks = layer
+
+        check(parent.addChild(layer))
+
+        scene.modelMarks(guestWidthCm).forEach {
+            piece(layer, it)
+        }
+    }
+
+    /**
+     * Both spatial callbacks use this method. Repeated calls
+     * with the same snapshot leave the entity tree alone.
+     */
+    fun show(
+        content: SpatialViewContent,
+        scene: SceneSnapshot,
+        guestWidthCm: Double,
+    ) {
+        if (owner !== content) {
+            clear()
+        }
+
+        val firstBuild = root == null
+
+        val parent = root ?: Entity().also { modelRoot ->
+            root = modelRoot
+            owner = content
+
+            modelRoot.editPose {
+                position = Vector3(0f, 0f, 0f)
+
+                eulerAngles = EulerAngles(
+                    modelAngle(-50.0),
+                    0f,
+                    0f,
+                )
+            }
+
+            build(modelRoot, scene)
+        }
+
+        if (
+            !firstBuild &&
+            lastScene == scene &&
+            lastWidth == guestWidthCm
+        ) {
+            return
+        }
+
+        updateChairs(scene)
+        updateMarks(parent, scene, guestWidthCm)
+
+        if (firstBuild) {
+            content.addEntity(parent)
+        }
+
+        lastScene = scene
+        lastWidth = guestWidthCm
+    }
+
+    /**
+     * Release the hierarchy when the window closes,
+     * the room changes or the canvas is selected.
+     */
+    fun clear() {
+        root?.let { modelRoot ->
+            runCatching {
+                owner?.removeEntity(modelRoot)
+            }
+
+            runCatching {
+                modelRoot.destroy(true)
+            }
+        }
+
+        targets.clear()
+        chairs.clear()
+
+        marks = null
+        root = null
+        owner = null
+        lastScene = null
+        lastWidth = 0.0
+    }
+}
 
 private fun cm(v: Double): String = v.roundToInt().toString()
 
@@ -182,6 +763,24 @@ fun RoomWindow(modifier: Modifier = Modifier) {
                 ChoiceButton("3D model", state.view == RoomView.MODEL) { state.chooseView(RoomView.MODEL) }
                 ChoiceButton("Flat map", state.view == RoomView.FLAT) { state.chooseView(RoomView.FLAT) }
             }
+            Spacer(Modifier.height(6.dp))
+
+            val volumeFailed = remember { mutableStateOf(false) }
+
+            ActionButton("Open 3D model window") {
+                volumeFailed.value = false
+
+                try {
+                    navigator.openWindowContainer(MODEL_WINDOW)
+                } catch (_: Exception) {
+                    volumeFailed.value = true
+                }
+            }
+
+            if (volumeFailed.value) {
+                Body("The 3D window is unavailable. The Room view is still available.")
+            }
+
             if (LIFE_SIZE_READY) {
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
