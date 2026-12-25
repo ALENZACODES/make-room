@@ -124,7 +124,7 @@ fun FloorPlan(
         // To the seat: navy when open, red when blocked. When blocked the path is the way the guest
         // would go, and a ring marks the tightest point.
         route(scene.check.toSeat, t, if (scene.check.ok) Palette.navy else Palette.red, dashed = false, offset = 0f)
-        if (scene.check.ok) route(scene.check.backToDoor, t, Palette.navy, dashed = true, offset = 5f)
+        if (scene.check.ok && scene.moment == dev.johnk.makeroom.core.Moment.RETURN) route(scene.check.backToDoor, t, Palette.navy, dashed = true, offset = 0f)
         val blockedLeg = listOf(scene.check.toSeat, scene.check.backToDoor).firstOrNull { !it.found && it.pinch != null }
         blockedLeg?.pinch?.let { p ->
             val c = t.toScreen(p)

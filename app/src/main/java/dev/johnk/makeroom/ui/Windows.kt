@@ -879,30 +879,6 @@ fun RoomWindow(modifier: Modifier = Modifier) {
                 }
                 Spacer(Modifier.height(6.dp))
             }
-            Body(
-                when {
-                    state.solving -> "Working out the plan for seat " + state.seatId + "..."
-                    else -> momentStatus(scene.check, state.showPlan)
-                },
-            )
-            if (!state.solving && !scene.check.ok) {
-                scene.blockedLeg()?.takeIf { it.pinch != null }?.let {
-                    Text(
-                        "Tightest point: " + cm1(it.gapCm) + " cm here, " + cm1(state.guest.widthCm) + " cm needed.",
-                        color = Palette.red,
-                        style = PicoTheme.typography.titleMedium,
-                    )
-                }
-            }
-            if (!state.solving && scene.check.ok) {
-                turningLines(scene.check, state.guest.turningDiameterCm).forEach { Body(it) }
-            }
-            if (!state.solving && !scene.check.seatSpaceFits) {
-                Body(
-                    "Space at the seat: a " + cm1(state.guest.widthCm) + " x " + cm1(state.guest.lengthCm) +
-                        " cm clear space does not fit beside the seat.",
-                )
-            }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PlanButton(if (state.showPlan) "Showing the plan" else "Show the plan", state.showPlan) { state.setPlanShown(!state.showPlan) }
@@ -917,11 +893,17 @@ fun RoomWindow(modifier: Modifier = Modifier) {
 
             val volumeFailed = remember { mutableStateOf(false) }
 
-            ActionButton("Open 3D model window") {
+            ActionButton(if (volumeOpen) "Close 3D model window" else "Open 3D model window") {
                 volumeFailed.value = false
 
                 try {
-                    navigator.openWindowContainer(MODEL_WINDOW)
+                    if (volumeOpen) {
+                        navigator.closeWindowContainer(MODEL_WINDOW)
+                        volumeOpen = false
+                    } else {
+                        navigator.openWindowContainer(MODEL_WINDOW)
+                        volumeOpen = true
+                    }
                 } catch (_: Exception) {
                     volumeFailed.value = true
                 }
@@ -988,14 +970,8 @@ private fun momentStatus(check: dev.johnk.makeroom.core.MomentCheck, withPlan: B
 }
 
 /** Turning space at the door and at the seat, with the free diameter and the diameter needed. */
-fun turningLines(check: dev.johnk.makeroom.core.MomentCheck, needCm: Double): List<String> {
-    val out = mutableListOf<String>()
-    val door = !check.toSeat.turnAtDoorFits || !check.backToDoor.turnAtDoorFits
-    val seat = !check.toSeat.turnAtSeatFits || !check.backToDoor.turnAtSeatFits
-    if (door) out.add("Turning at the door: " + cm1(minOf(check.toSeat.doorTurnCm, check.backToDoor.doorTurnCm)) + " cm free, " + cm1(needCm) + " cm needed.")
-    if (seat) out.add("Turning at the seat: " + cm1(minOf(check.toSeat.seatTurnCm, check.backToDoor.seatTurnCm)) + " cm free, " + cm1(needCm) + " cm needed.")
-    return out
-}
+fun turningLines(check: dev.johnk.makeroom.core.MomentCheck, needCm: Double): List<String> =
+    dev.johnk.makeroom.core.turningLines(check, needCm)
 
 /** Which ends of an open route have no turning space within 150 cm, or an empty string. */
 fun tightTurns(check: dev.johnk.makeroom.core.MomentCheck): String {
@@ -1015,11 +991,11 @@ private fun Legend(view: RoomView, scene: dev.johnk.makeroom.core.SceneSnapshot,
     Text("Legend", style = PicoTheme.typography.titleMedium)
     Body("Navy line: route to the seat.")
     Body("Light navy band: the guest's full width along the route.")
-    if (!blocked) Body("Dashed navy line: route back to the door.")
+    if (!blocked && scene.moment == dev.johnk.makeroom.core.Moment.RETURN) Body("Dashed navy line: route back to the door.")
     Body("Pale red floor: the guest does not fit there.")
     if (blocked) {
         Body("Red line and red band: the way the guest would go where it does not fit.")
-        Body("Short red marks across the band near B3: the band edge where the guest's width meets a pulled-out chair.")
+        Body("Faint reddish strokes across the band beside B3: thin lines on the floor at the corner of the route. They are not part of the route or the dimension line.")
         Body("Red dimension line: the narrowest gap, with its width.")
     }
     Body("Dark navy chair: the guest's seat.")
@@ -1059,11 +1035,16 @@ fun TimelineWindow(modifier: Modifier = Modifier) {
             moments.forEach { m -> Body(m.label) }
         }
         Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            moments.forEach { m ->
+                Box(Modifier.weight(1f)) {
+                    ChoiceButton(m.label, m == state.moment) { state.chooseMoment(m) }
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             ActionButton("Previous") { state.stepMoment(-1) }
-            moments.forEach { m ->
-                ChoiceButton(m.label, m == state.moment) { state.chooseMoment(m) }
-            }
             ActionButton("Next") { state.stepMoment(1) }
         }
         Spacer(Modifier.height(12.dp))

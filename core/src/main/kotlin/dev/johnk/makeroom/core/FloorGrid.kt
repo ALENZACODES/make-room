@@ -448,3 +448,35 @@ private fun insidePolygon(p: Pt, poly: List<Pt>): Boolean {
     }
     return inside
 }
+
+/**
+ * The same route walked the other way, from the seat stop back to the door. [route] names the
+ * turning space at the start of the path "door" and at the end "seat", so on the way back the two
+ * are swapped and doorTurnCm and seatTurnCm again mean the door and the seat.
+ */
+fun RouteResult.withDoorAndSeatEnds(): RouteResult = copy(
+    turnAtDoorFits = turnAtSeatFits,
+    turnAtSeatFits = turnAtDoorFits,
+    doorTurnCm = seatTurnCm,
+    seatTurnCm = doorTurnCm,
+)
+
+private fun cmText1(v: Double): String {
+    val r = Math.round(v * 10) / 10.0
+    return if (r == r.toLong().toDouble()) r.toLong().toString() else r.toString()
+}
+
+/**
+ * The turning lines shown under the room. On the way back the guest walks from the seat to the
+ * door, and the solver has already swapped that leg so doorTurnCm is at the door and seatTurnCm
+ * is at the seat on both legs. Each line shows the smaller of the two legs.
+ */
+fun turningLines(check: MomentCheck, needCm: Double): List<String> {
+    val out = mutableListOf<String>()
+    // Both ends are always shown, so the door and the seat can be compared.
+    val door = true
+    val seat = true
+    if (door) out.add("Turning at the door: " + cmText1(minOf(check.toSeat.doorTurnCm, check.backToDoor.doorTurnCm)) + " cm free, " + cmText1(needCm) + " cm needed.")
+    if (seat) out.add("Turning at the seat: " + cmText1(minOf(check.toSeat.seatTurnCm, check.backToDoor.seatTurnCm)) + " cm free, " + cmText1(needCm) + " cm needed.")
+    return out
+}

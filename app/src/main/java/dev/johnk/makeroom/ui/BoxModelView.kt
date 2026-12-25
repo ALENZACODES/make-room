@@ -1410,13 +1410,13 @@ private class RoomGeometry(
             }
         }
 
-        if (scene.check.ok) {
+        if (scene.check.ok && scene.moment == dev.johnk.makeroom.core.Moment.RETURN) {
             val back = fromThreshold(cleanPoints(returning.path))
 
             if (back.size >= 2) {
                 val offset = offsetPolyline(
                     points = back,
-                    offset = 11.5
+                    offset = 0.0
                 )
 
                 val whiteDash = layer(WHITE)
@@ -2369,11 +2369,14 @@ private class RenderedRoom(
         val gapToEdge = 18f * density
         val leftOutside = roomLeft - gapToEdge - labelWidth
         val rightOutside = roomRight + gapToEdge
+        val roomBottom = corners.maxOfOrNull { it.y } ?: anchor.y
+        val fitsBeside = (leftOutside >= margin) || (rightOutside + labelWidth <= width - margin)
         val left = when {
             leftOutside >= margin && (anchor.x - roomLeft) <= (roomRight - anchor.x) -> leftOutside
             rightOutside + labelWidth <= width - margin -> rightOutside
             leftOutside >= margin -> leftOutside
-            else -> (anchor.x - labelWidth / 2f).coerceIn(margin, max(margin, width - margin - labelWidth))
+            // No room beside the outline: centre the callout under the room instead of laying it over the furniture.
+            else -> ((roomLeft + roomRight) / 2f - labelWidth / 2f).coerceIn(margin, max(margin, width - margin - labelWidth))
         }
 
         val safeTop = min(
@@ -2391,7 +2394,8 @@ private class RenderedRoom(
             anchor.y + gap
         }
 
-        val top = preferredTop.coerceIn(
+        val belowRoom = (roomBottom + gapToEdge).coerceIn(safeTop, max(safeTop, height - margin - labelHeight))
+        val top = (if (fitsBeside) preferredTop else belowRoom).coerceIn(
             safeTop,
             max(safeTop, height - margin - labelHeight)
         )

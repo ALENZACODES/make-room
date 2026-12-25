@@ -78,7 +78,7 @@ class DinnerSolver(private val room: Room, private val guest: GuestProfile, priv
         val spaceFits = approach != null && seatSpaceFits(seat, approach, polys)
         if (!explain) {
             val result = if (approach == null) MomentCheck(moment, noRoute, noRoute)
-            else MomentCheck(moment, grid.route(room.entrance, approach), grid.route(approach, room.entrance), spaceFits)
+            else MomentCheck(moment, grid.route(room.entrance, approach), grid.route(approach, room.entrance).withDoorAndSeatEnds(), spaceFits)
             memo[memoKey] = result
             return result
         }
@@ -86,7 +86,7 @@ class DinnerSolver(private val room: Room, private val guest: GuestProfile, priv
         val back = seat.depthCm / 2 + guest.widthCm / 2
         val stop = approach ?: Pt(seat.centre.x + away.x * back, seat.centre.y + away.y * back)
         fun go(a: Pt, b: Pt): RouteResult = grid.route(a, b).let { if (it.found || it.path.isNotEmpty()) it else grid.blockedRoute(a, b) }
-        return MomentCheck(moment, go(room.entrance, stop), go(stop, room.entrance), spaceFits)
+        return MomentCheck(moment, go(room.entrance, stop), go(stop, room.entrance).withDoorAndSeatEnds(), spaceFits)
     }
 
     /**

@@ -151,4 +151,28 @@ class WindowsDataTest {
         assertNotEquals(route.doorTurnCm, route.seatTurnCm, 1e-6)
         println("door turn " + route.doorTurnCm + " cm, seat turn " + route.seatTurnCm + " cm, ends " + apart + " cm apart")
     }
+
+    @Test
+    fun turningLinesOnScreenShowTheDoorAndTheSeatSeparately() {
+        val room = SampleRooms.sixSeatDinner()
+        for (id in listOf("B1", "B2")) {
+            val seat = room.chairs.first { it.id == id }
+            val solver = DinnerSolver(room, guest)
+            val plan = solver.solve(seat.id).best!!.changes
+            val check = solver.check(Moment.MID_MEAL, seat, plan)
+            // The way back starts at the seat, so its stored ends must be swapped to mean door and seat.
+            assertEquals(check.toSeat.doorTurnCm, check.backToDoor.doorTurnCm, 1e-6)
+            assertEquals(check.toSeat.seatTurnCm, check.backToDoor.seatTurnCm, 1e-6)
+            println(id + " toSeat door " + check.toSeat.doorTurnCm + " seat " + check.toSeat.seatTurnCm + " fits " + check.toSeat.turnAtDoorFits + "/" + check.toSeat.turnAtSeatFits +
+                " back door " + check.backToDoor.doorTurnCm + " seat " + check.backToDoor.seatTurnCm + " fits " + check.backToDoor.turnAtDoorFits + "/" + check.backToDoor.turnAtSeatFits + " ok " + check.ok)
+            val lines = turningLines(check, guest.turningDiameterCm)
+            println(id + " " + lines)
+            val door = lines.first { it.startsWith("Turning at the door") }
+            val seatLine = lines.first { it.startsWith("Turning at the seat") }
+            fun free(line: String) = line.substringAfter(": ").substringBefore(" cm").toDouble()
+            assertEquals(check.toSeat.doorTurnCm, free(door), 0.06)
+            assertEquals(check.toSeat.seatTurnCm, free(seatLine), 0.06)
+            assertTrue(id + " shows the same number at the door and the seat: " + lines, kotlin.math.abs(free(door) - free(seatLine)) > 1.0)
+        }
+    }
 }
