@@ -2355,12 +2355,26 @@ private class RenderedRoom(
             (height - 2f * margin).coerceAtLeast(1f)
         )
 
-        val left = (
-            anchor.x - labelWidth / 2f
-        ).coerceIn(
-            margin,
-            max(margin, width - margin - labelWidth)
-        )
+        // Keep the callout outside the room outline, on the side with
+        // more free panel space, so it never covers furniture.
+        val room = world.room
+        val corners = listOf(
+            Vec(0.0, 0.0),
+            Vec(room.widthCm, 0.0),
+            Vec(0.0, room.depthCm),
+            Vec(room.widthCm, room.depthCm),
+        ).mapNotNull { camera.project(it) }
+        val roomLeft = corners.minOfOrNull { it.x } ?: anchor.x
+        val roomRight = corners.maxOfOrNull { it.x } ?: anchor.x
+        val gapToEdge = 18f * density
+        val leftOutside = roomLeft - gapToEdge - labelWidth
+        val rightOutside = roomRight + gapToEdge
+        val left = when {
+            leftOutside >= margin && (anchor.x - roomLeft) <= (roomRight - anchor.x) -> leftOutside
+            rightOutside + labelWidth <= width - margin -> rightOutside
+            leftOutside >= margin -> leftOutside
+            else -> (anchor.x - labelWidth / 2f).coerceIn(margin, max(margin, width - margin - labelWidth))
+        }
 
         val safeTop = min(
             camera.safeTop + margin,
@@ -2634,37 +2648,6 @@ private class RenderedRoom(
             paint
         )
 
-        if (withinPanel(anchor)) {
-            paint.style = Paint.Style.FILL
-            paint.color = WHITE
-
-            canvas.drawCircle(
-                anchor.x,
-                anchor.y,
-                8f * density,
-                paint
-            )
-
-            paint.style = Paint.Style.STROKE
-            paint.color = RED
-            paint.strokeWidth = 2.7f * density
-
-            canvas.drawCircle(
-                anchor.x,
-                anchor.y,
-                7f * density,
-                paint
-            )
-
-            paint.style = Paint.Style.FILL
-
-            canvas.drawCircle(
-                anchor.x,
-                anchor.y,
-                2.7f * density,
-                paint
-            )
-        }
     }
 
     private fun drawLabel(

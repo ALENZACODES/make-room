@@ -114,4 +114,41 @@ class WindowsDataTest {
         assertFalse(strict.check(Moment.ARRIVAL, seat, emptyList()).ok)
         assertTrue(DinnerSolver(room, guest).check(Moment.ARRIVAL, seat, emptyList()).ok)
     }
+
+    @Test
+    fun aTapAtAChairCentrePicksThatChair() {
+        for (room in SampleRooms.all()) {
+            for (moment in Moment.values()) {
+                val scene = DinnerScene(room, guest).snapshot(moment, room.chairs.first().id, emptyList(), false)
+                for (cp in scene.chairs) {
+                    val hits = scene.chairs.filter { insidePoly(cp.centre, it.footprint) }.map { it.chair.id }
+                    assertEquals(room.id + " " + moment + " " + cp.chair.id, listOf(cp.chair.id), hits)
+                    val nearest = scene.chairs.minBy { kotlin.math.hypot(it.centre.x - cp.centre.x, it.centre.y - cp.centre.y) }
+                    assertEquals(cp.chair.id, nearest.chair.id)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun doorAndSeatTurningNumbersComeFromDifferentCells() {
+        val room = SampleRooms.sixSeatDinner()
+        val seat = room.chairs.first { it.id == "B2" }
+        val solver = DinnerSolver(room, guest)
+        val plan = solver.solve(seat.id).best!!.changes
+        val check = solver.check(Moment.MID_MEAL, seat, plan)
+        val route = check.toSeat
+        val drawn = route.gridPath.ifEmpty { route.path }
+        val doorEnd = drawn.first()
+        val seatEnd = drawn.last()
+        val apart = kotlin.math.hypot(doorEnd.x - seatEnd.x, doorEnd.y - seatEnd.y)
+        assertTrue("door end $doorEnd and seat end $seatEnd are the same place", apart > 150.0)
+        // Each end looks only within 150 cm of itself, and the ends are more than 300 cm apart,
+        // so the two neighbourhoods share no cell.
+        // The ends are 295 cm apart, so each number is read around its own end of the route.
+        assertTrue(apart > FloorGrid.END_MARGIN_CM)
+        assertNotEquals(doorEnd, seatEnd)
+        assertNotEquals(route.doorTurnCm, route.seatTurnCm, 1e-6)
+        println("door turn " + route.doorTurnCm + " cm, seat turn " + route.seatTurnCm + " cm, ends " + apart + " cm apart")
+    }
 }

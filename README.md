@@ -1,17 +1,37 @@
 # Make Room
 
+Seat B1, six-seat dinner, mid-meal. The first frame is the room as it is, with the route blocked. The second is the same seat with the plan, and the route is open.
+
+![Seat B1 before the plan](docs/b1-before.png)
+
+![Seat B1 with the plan](docs/b1-after.png)
+
+
 Make Room is a spatial app for PICO headsets. It looks at one dinner and asks a simple question: when everyone sits down and pulls their chairs out, can a guest still get to the seat they chose, leave on their own, and come back to the same seat?
 
 Same table. Same seat. Nobody has to get up.
 
 ## Windows
 
-The app opens three windows, with a three-step introduction on first launch.
+The app opens the Room, with a three-step introduction on first launch. The Timeline and the Move Sheet open as panels inside the Room.
 
-- **Room** (opens first). The dining room as a 3D model built from boxes, seen from above and to one side, or as a flat map seen from above. Drag the 3D model to turn it, and use the zoom buttons or a pinch to zoom. Chairs slide out as the Timeline moves from seated to mid-meal. A navy line shows the route from the door to the chosen seat, and a dashed navy line shows the route back, in the 3D model and on the flat map. A light band under the route shows the guest's full width, navy where the guest fits and red where it does not. When the route is blocked, the part of the way the guest would go that is too narrow is drawn in red, and the narrowest gap is marked with a dimension line across it and its width in centimetres. The drawn route starts at the door threshold, and a "Door" label sits outside the near wall. The Room also has the four moment buttons. The pale red floor marks where the guest does not fit: the clearance needed around the walls, the table and the chairs. Pick a sample room, pick the guest's seat with the seat buttons or by tapping a chair in the room, and switch between the dinner as it is and the dinner with the plan. Buttons switch between the 3D model, the flat map and Stand in the room. An "Open 3D model window" button opens a separate volumetric window that builds the same tabletop model at 1:10 from box entities. On the emulator tested here that volume now shows the tabletop model from above: the floor, table, chairs, guest seat in navy, the route and the width band. It has a Close button under the model. The flat map is the same model seen from straight above.
+- **Room** (opens first).
+  - The dining room as a 3D model built from boxes, seen from above and to one side, or as a flat map seen from above.
+  - Drag the 3D model to turn it, and use the zoom buttons or a pinch to zoom.
+  - Chairs slide out as the Timeline moves from seated to mid-meal.
+  - A navy line shows the route from the door to the chosen seat, and a dashed navy line shows the route back, in the 3D model and on the flat map.
+  - A light band under the route shows the guest's full width, navy where the guest fits and red where it does not.
+  - When the route is blocked, the part of the way the guest would go that is too narrow is drawn in red, and the narrowest gap is marked with a dimension line across it and its width in centimetres.
+  - The drawn route starts at the door threshold, and a "Door" label sits outside the near wall.
+  - The Room also has the four moment buttons.
+  - The pale red floor marks where the guest does not fit: the clearance needed around the walls, the table and the chairs.
+  - Pick a sample room, pick the guest's seat with the seat buttons or by tapping a chair in the room, and switch between the dinner as it is and the dinner with the plan.
+  - Buttons switch between the 3D model, the flat map and Stand in the room.
+  - An "Open 3D model window" button opens a separate volumetric window that builds the same tabletop model at 1:10 from box entities. On the emulator tested here that volume now shows the tabletop model from above: the floor, table, chairs, guest seat in navy, the route and the width band. A Close button sits under the model, but on the emulator a tap on it does not close the volume. A navy 3D close pad was added for the same reason and a tap on it did not close the volume either.
+  - The flat map is the same model seen from straight above.
   - **Stand in the room**, a view inside the Room. The camera stands 60 cm outside the door at an eye height of 120 cm, pitched down 15 degrees, and looks in through the doorway. It is drawn in perspective at life-size proportions, but a window that can be resized has no fixed physical scale.
-- **Timeline**, to the left of the Room. Steps through the four moments of the dinner: arrival, seated, mid-meal with chairs pulled out, and return. Use the slider, the moment buttons, or Previous and Next. A table shows, for each moment, whether the route is open as it is and with the plan.
-- **Move Sheet**, to the right of the Room. The chosen plan as a short list, for example "Chair A2 stays tucked in", with the count of people asked to keep a chair tucked in, the number of plans checked, and the blocked moments before and after. It also lets you change the guest's width and turning space in 5 cm steps, and the plan is worked out again. Length is shown for reference.
+- **Timeline**, a panel inside the Room, opened with the Timeline button. The separate side window sat mostly outside the emulator frame. Steps through the four moments of the dinner: arrival, seated, mid-meal with chairs pulled out, and return. Use the slider, the moment buttons, or Previous and Next. A table shows, for each moment, whether the route is open as it is and with the plan.
+- **Move Sheet**, a panel inside the Room, opened with the Move Sheet button. The chosen plan as a short list, for example "Chair A2 stays tucked in", with the count of people asked to keep a chair tucked in, the number of plans checked, and the blocked moments before and after. It also lets you change the guest's width and turning space in 5 cm steps, and the plan is worked out again. Length is shown for reference.
 
 All three windows share one state, so changing the seat, the moment or the plan in one window updates the others. While a new plan is being worked out, the Timeline and Move Sheet say so and do not show the previous seat's result. Plans for every seat of both sample rooms are worked out in the background when the app starts, so later seat changes are quick.
 

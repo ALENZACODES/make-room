@@ -48,6 +48,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -150,8 +152,12 @@ private fun ModelWindow() {
                                 context,
                                 TargetEntity.any(),
                             ) { tap ->
-                                model.chairFor(tap.targetEntity)
-                                    ?.let(select)
+                                if (model.isClosePad(tap.targetEntity)) {
+                                    navigator.closeWindowContainer(MODEL_WINDOW)
+                                } else {
+                                    model.chairFor(tap.targetEntity)
+                                        ?.let(select)
+                                }
                             }
                         },
                     initial = { content, _ ->
@@ -169,7 +175,8 @@ private fun ModelWindow() {
                         text = cm1(issue.gapCm) + " cm here, " +
                             cm1(guestWidthCm) + " cm needed",
                         modifier = Modifier
-                            .align(Alignment.TopCenter)
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 16.dp)
                             .background(
                                 Palette.white,
                                 RoundedCornerShape(10.dp),
@@ -267,6 +274,31 @@ private class Tabletop(
     private var owner: SpatialViewContent? = null
     private var root: Entity? = null
     private var marks: Entity? = null
+    private var closePad: Entity? = null
+
+    /** True when the tapped entity is the 3D close pad. */
+    fun isClosePad(hit: Entity?): Boolean {
+        val pad = closePad ?: return false
+        var node = hit
+        while (node != null) {
+            if (node === pad) return true
+            node = node.getParent()
+        }
+        return false
+    }
+
+    private fun addClosePad(content: SpatialViewContent) {
+        if (closePad != null) return
+        val pad = ModelEntity(mesh, solid("#011F5B"))
+        pad.editPose {
+            position = Vector3(0f, -0.25f, 0.12f)
+            scaleVector = Vector3(0.20f, 0.05f, 0.06f)
+        }
+        pad.components.set(InteractableComponent())
+        pad.createCollisionShapes(true)
+        content.addEntity(pad)
+        closePad = pad
+    }
 
     // Top-level pieces handed to the view. On this emulator an empty
     // root entity added to the view never draws its children, while the
@@ -607,6 +639,7 @@ private class Tabletop(
         updateMarks(parent, scene, guestWidthCm)
 
         if (firstBuild) {
+            addClosePad(content)
             content.addEntity(parent)
             for (piece in parent.getChildren().toList()) {
                 parent.removeChild(piece)
@@ -671,6 +704,11 @@ private class Tabletop(
         }
         shown.clear()
         tilted.clear()
+        closePad?.let { pad ->
+            runCatching { owner?.removeEntity(pad) }
+            runCatching { pad.destroy(true) }
+        }
+        closePad = null
         root?.let { modelRoot ->
 
             runCatching {
@@ -752,15 +790,52 @@ private fun Intro() {
     }
 }
 
+
+/** Fixed strip under the canvas: route status and turning numbers. */
+@Composable
+private fun StatusStrip(scene: SceneSnapshot) {
+    val state = DinnerState
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+            .background(Palette.floor, RoundedCornerShape(10.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        if (state.solving) {
+            Body("Working out the plan for seat " + state.seatId + "...")
+            return@Column
+        }
+        Body(momentStatus(scene.check, state.showPlan))
+        if (!scene.check.ok) {
+            scene.blockedLeg()?.takeIf { it.pinch != null }?.let {
+                Text(
+                    "Tightest point: " + cm1(it.gapCm) + " cm here, " + cm1(state.guest.widthCm) + " cm needed.",
+                    color = Palette.red,
+                    style = PicoTheme.typography.titleMedium,
+                )
+            }
+        } else {
+            turningLines(scene.check, state.guest.turningDiameterCm).forEach { Body(it) }
+        }
+        if (!scene.check.seatSpaceFits) {
+            Body(
+                "Space at the seat: a " + cm1(state.guest.widthCm) + " x " + cm1(state.guest.lengthCm) +
+                    " cm clear space does not fit beside the seat.",
+            )
+        }
+    }
+}
+
 /** Room window: the dining room as a 3D tabletop model or a flat map, with the controls. */
 @Composable
 fun RoomWindow(modifier: Modifier = Modifier) {
     val state = DinnerState
     val navigator = LocalSpatialNavigator.current
-    LaunchedEffect(Unit) {
-        navigator.openWindowContainer(TIMELINE_WINDOW)
-        navigator.openWindowContainer(MOVE_SHEET_WINDOW)
-    }
+    // The side windows sit mostly outside the emulator frame, so the
+    // Timeline and the Move Sheet open as panels inside the Room.
+    val panel = remember { mutableStateOf(0) }
+    var volumeOpen by remember { mutableStateOf(false) }
     val scene = state.scene()
     Row(modifier = modifier.fillMaxSize().background(Palette.white).padding(20.dp)) {
         Column(modifier = Modifier.width(330.dp).fillMaxHeight().verticalScroll(rememberScrollState())) {
@@ -791,7 +866,16 @@ fun RoomWindow(modifier: Modifier = Modifier) {
             Text("Moment: " + state.moment.label, style = PicoTheme.typography.titleMedium)
             for (row in Moment.entries.chunked(2)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { m -> ChoiceButton(m.label, m == state.moment) { state.chooseMoment(m) } }
+                    row.forEach { m ->
+                        val plan = if (state.showPlan) state.result?.best else state.result?.current
+                        val check = plan?.checks?.firstOrNull { it.moment == m }
+                        val word = when {
+                            check == null -> ""
+                            check.ok -> " open"
+                            else -> " blocked"
+                        }
+                        ChoiceButton(m.label + word, m == state.moment) { state.chooseMoment(m) }
+                    }
                 }
                 Spacer(Modifier.height(6.dp))
             }
@@ -855,8 +939,8 @@ fun RoomWindow(modifier: Modifier = Modifier) {
             }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionButton("Timeline") { navigator.openWindowContainer(TIMELINE_WINDOW) }
-                ActionButton("Move Sheet") { navigator.openWindowContainer(MOVE_SHEET_WINDOW) }
+                ChoiceButton("Timeline", panel.value == 1) { panel.value = if (panel.value == 1) 0 else 1 }
+                ChoiceButton("Move Sheet", panel.value == 2) { panel.value = if (panel.value == 2) 0 else 2 }
             }
             Spacer(Modifier.height(16.dp))
             Legend(state.view, scene, planShown = state.showPlan)
@@ -867,7 +951,13 @@ fun RoomWindow(modifier: Modifier = Modifier) {
             RoomView.FLAT -> RoomViewMode.MAP
             RoomView.LIFE_SIZE -> if (LIFE_SIZE_READY) RoomViewMode.STAND else RoomViewMode.MODEL
         }
-        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        if (panel.value == 1) {
+            TimelineWindow()
+        } else if (panel.value == 2) {
+            MoveSheetWindow()
+        } else {
         BoxModelView(
             room = state.room,
             scene = scene,
@@ -880,8 +970,11 @@ fun RoomWindow(modifier: Modifier = Modifier) {
             doorWidthCm = 90.0,
         )
         if (state.introStep <= 2) {
-            Box(Modifier.align(Alignment.TopCenter).padding(12.dp).width(420.dp)) { Intro() }
+            Box(Modifier.align(Alignment.BottomCenter).padding(12.dp).width(420.dp)) { Intro() }
         }
+        }
+        }
+        StatusStrip(scene)
         }
     }
 }
@@ -926,6 +1019,7 @@ private fun Legend(view: RoomView, scene: dev.johnk.makeroom.core.SceneSnapshot,
     Body("Pale red floor: the guest does not fit there.")
     if (blocked) {
         Body("Red line and red band: the way the guest would go where it does not fit.")
+        Body("Short red marks across the band near B3: the band edge where the guest's width meets a pulled-out chair.")
         Body("Red dimension line: the narrowest gap, with its width.")
     }
     Body("Dark navy chair: the guest's seat.")
