@@ -3,6 +3,8 @@ package dev.johnk.makeroom.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import android.os.Handler
+import android.os.Looper
 import dev.johnk.makeroom.core.DinnerResult
 import dev.johnk.makeroom.core.DinnerScene
 import dev.johnk.makeroom.core.DinnerSolver
@@ -11,6 +13,7 @@ import dev.johnk.makeroom.core.Moment
 import dev.johnk.makeroom.core.Room
 import dev.johnk.makeroom.core.SampleRooms
 import dev.johnk.makeroom.core.SceneSnapshot
+import java.util.concurrent.Executors
 
 /**
  * Shared state for the Room, Timeline and Move Sheet windows. Each window runs in the same app
@@ -38,9 +41,36 @@ object DinnerState {
 
     private fun solve(): DinnerResult = DinnerSolver(room, guest).solve(seatId)
 
+    private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "make-room-solver") }
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var solveCount = 0
+
+    /** True while a new plan is being worked out after a change. */
+    var solving by mutableStateOf(false)
+        private set
+
+    /**
+     * Works the plan out again off the main thread. On the emulator the search can take longer than
+     * the input timeout, so doing it on the main thread made the app stop responding. Only the
+     * newest request updates the windows, so quick repeated taps cannot show an older plan.
+     */
     private fun recompute() {
         if (room.chairs.none { it.id == seatId }) seatId = room.chairs.first().id
-        result = solve()
+        val ticket = ++solveCount
+        val roomNow = room
+        val guestNow = guest
+        val seatNow = seatId
+        solving = true
+        worker.execute {
+            val solved = DinnerSolver(roomNow, guestNow).solve(seatNow)
+            mainHandler.post {
+                if (ticket == solveCount) {
+                    result = solved
+                    if (solved.best == null) showPlan = false
+                    solving = false
+                }
+            }
+        }
     }
 
     fun chooseRoom(index: Int) {
