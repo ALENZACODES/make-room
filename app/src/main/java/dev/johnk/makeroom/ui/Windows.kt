@@ -656,6 +656,30 @@ private fun widePlate(parent: Entity, head: String, text: String, short: Boolean
     return plate
 }
 
+private fun arrowLabel(parent: Entity, text: String): Entity {
+    val bmp = android.graphics.Bitmap.createBitmap(256, 80, android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bmp)
+    canvas.drawColor(android.graphics.Color.WHITE)
+    val border = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    border.color = android.graphics.Color.rgb(1, 31, 91)
+    border.style = android.graphics.Paint.Style.STROKE
+    border.strokeWidth = 6f
+    canvas.drawRect(3f, 3f, 253f, 77f, border)
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    paint.color = android.graphics.Color.rgb(1, 31, 91)
+    paint.textSize = 52f
+    paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+    paint.textAlign = android.graphics.Paint.Align.CENTER
+    canvas.drawText(text, 128f, 58f, paint)
+    val mat = UnlitMaterial.create(BlendingMode.OPAQUE)
+    mat.setBaseColor(Color4.fromSRGBHex("#FFFFFF"))
+    mat.setBaseColorTexture(TextureResource.create(bmp))
+    val plate = ModelEntity(MeshResource.createPlane(0.16f, 0.05f, 0.004f), mat)
+    plate.setName("make-room-label")
+    check(parent.addChild(plate))
+    return plate
+}
+
 private fun labelPlate(parent: Entity, text: String, tucked: Boolean): Entity {
     val bmp = android.graphics.Bitmap.createBitmap(128, 64, android.graphics.Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(bmp)
@@ -1472,7 +1496,7 @@ private fun updateChairs(
     private var slideLayer: Entity? = null
     private var blockLayer: Entity? = null
 
-    /** Before the optional slide, show where A3 would go: a see-through chair, an arrow and "20 cm". */
+    /** Before the optional slide, show where A3 would go: a copy of the A3 chair at the destination and "← 20 cm". */
     private fun updateSlideHint(content: SpatialViewContent, scene: SceneSnapshot, hint: Boolean) {
         for (piece in slidePieces) dropLayer(piece)
         slidePieces.clear()
@@ -1481,118 +1505,63 @@ private fun updateChairs(
         if (!hint) return
         val a3 = scene.chairs.firstOrNull { it.chair.id == "A3" } ?: return
         if (!a3.keptTucked || a3.shiftCm != 0.0) return
-        val layer = Entity()
-        val m = METRES_PER_CM
         val r = Math.toRadians(a3.chair.facingDeg)
         val side = Pt(kotlin.math.cos(r), kotlin.math.sin(r))
         val from = a3.centre
-        // The destination is where A3 actually ends up after the 20 cm slide, on the model floor.
         val to = Pt(from.x + side.x * 20.0, from.y + side.y * 20.0)
-        // The destination sits under the opaque table top (75 cm), so draw the hint over the table.
-        val ghost = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
-            setBaseColor(Color4.fromSRGBHex("#011F5B"))
-            setOpacity(0.45f)
-            setDepthTest(false)
-            setDepthWrite(false)
-        }
-        // Seat height is 46 cm, under the 75 cm table top, which hid the destination and the arrow.
-        // Draw the hint just above the table top, at the destination's floor position.
-        val up = 80.0
-        box(parent = layer, paint = ghost, centre = positionOf(to, up), size = modelVector(46.0 * m, 6.0 * m, 44.0 * m), yaw = 0.0)
-        // Backrest on the side away from the table, so the destination reads as a chair.
-        run {
-            val c = positionOf(to, up + 16.0)
-            val away = Pt(-kotlin.math.sin(r), kotlin.math.cos(r))
-            box(parent = layer, paint = edgePaintForBack(ghost), centre = Vector3(c.x + (away.x * 21.0 * m).toFloat(), c.y, c.z - (away.y * 21.0 * m).toFloat()), size = modelVector(46.0 * m, 30.0 * m, 4.0 * m), yaw = 0.0)
-        }
-        val edgePaint = solid("#011F5B")
-        for ((ox, oz, sx, sz) in listOf(
-            listOf(0.0, 22.0, 46.0, 3.0),
-            listOf(0.0, -22.0, 46.0, 3.0),
-            listOf(23.0, 0.0, 3.0, 44.0),
-            listOf(-23.0, 0.0, 3.0, 44.0),
-        )) {
-            val c = positionOf(to, up + 4.0)
-            box(parent = layer, paint = edgePaint, centre = Vector3(c.x + (ox * m).toFloat(), c.y, c.z + (oz * m).toFloat()), size = modelVector(sx * m, 3.0 * m, sz * m), yaw = 0.0)
-        }
-        // Thick navy arrow with a white outline, from A3's current position to the destination.
-        val outline = UnlitMaterial.create(BlendingMode.OPAQUE).apply {
-            setBaseColor(Color4.fromSRGBHex("#FFFFFF"))
-            setDepthTest(false)
-        }
-        val arrowPaint = UnlitMaterial.create(BlendingMode.OPAQUE).apply {
-            setBaseColor(Color4.fromSRGBHex("#011F5B"))
-            setDepthTest(false)
-        }
-        val start = Pt(from.x + side.x * 24.0, from.y + side.y * 24.0)
-        val end = Pt(to.x - side.x * 26.0, to.y - side.y * 26.0)
-        val dx = end.x - start.x
-        val dy = end.y - start.y
-        val len = kotlin.math.hypot(dx, dy)
-        if (len > 1.0) {
-            val mid = Pt((start.x + end.x) / 2.0, (start.y + end.y) / 2.0)
-            val yaw = Math.toDegrees(kotlin.math.atan2(dx, -dy))
-            box(parent = layer, paint = outline, centre = positionOf(mid, up + 2.0), size = modelVector(26.0 * m, 4.0 * m, (len + 8.0) * m), yaw = yaw)
-            box(parent = layer, paint = arrowPaint, centre = positionOf(mid, up + 6.0), size = modelVector(16.0 * m, 4.0 * m, len * m), yaw = yaw)
-            val ux = dx / len
-            val uy = dy / len
-            for (sgn in listOf(-1.0, 1.0)) {
-                val ang = Math.toRadians(sgn * 38.0)
-                val hx = -ux * kotlin.math.cos(ang) - uy * kotlin.math.sin(ang)
-                val hy = ux * kotlin.math.sin(ang) - uy * kotlin.math.cos(ang)
-                val hyaw = Math.toDegrees(kotlin.math.atan2(hx, -hy))
-                val tipO = Pt(end.x + hx * 12.0, end.y + hy * 12.0)
-                box(parent = layer, paint = outline, centre = positionOf(tipO, up + 2.0), size = modelVector(16.0 * m, 4.0 * m, 30.0 * m), yaw = hyaw)
-                val tip = Pt(end.x + hx * 10.0, end.y + hy * 10.0)
-                box(parent = layer, paint = arrowPaint, centre = positionOf(tip, up + 6.0), size = modelVector(9.0 * m, 4.0 * m, 24.0 * m), yaw = hyaw)
+
+        // Clone A3 the way the real chairs are built: one group added to the view, with the same
+        // seat, back and leg boxes as children, and the tucked-chair finish.
+        val boxes = scene.boxes(room, scale = MODEL_SCALE)
+        val byId = boxes.associateBy { it.id }
+        val seat = byId["A3"]
+        if (seat != null) {
+            val group = Entity()
+            group.setName("make-room-a3-destination")
+            val finish = UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
+                setBaseColor(Color4.fromSRGBHex("#011F5B"))
+                setOpacity(0.45f)
             }
+            val legPaint = solid("#697E99")
+            val partIds = listOf("A3", "A3-back") + List(4) { "A3-leg$it" }
+            for (partId in partIds) {
+                val b = byId[partId] ?: continue
+                val child = box(
+                    parent = group,
+                    paint = if (partId.startsWith("A3-leg")) legPaint else finish,
+                    centre = modelVector(b.cx - seat.cx, b.cy, b.cz - seat.cz),
+                    size = modelVector(b.sx, b.sy, b.sz),
+                    yaw = b.rotationDeg,
+                )
+                child.setName("make-room-a3-destination-part")
+            }
+            // Same placement as a real chair: the group origin sits on the floor under the seat centre.
+            group.editPose {
+                position = positionOf(to, 0.0)
+                eulerAngles = EulerAngles(0f, 0f, 0f)
+                scaleVector = Vector3(1f, 1f, 1f)
+            }
+            tiltIntoView(group)
+            content.addEntity(group)
+            shown.add(group)
+            slidePieces.add(group)
+            val real = chairs["A3"]?.parent?.components?.get(TransformComponent::class.java)
+            val gp = group.components.get(TransformComponent::class.java)
+            val kids = group.getChildren().map { c -> c.components.get(TransformComponent::class.java)?.scaleVector }
+            android.util.Log.i("MakeRoomTap", "SlideHint ghost pos=" + gp?.position + " scale=" + gp?.scaleVector + " parts=" + kids + " realA3 pos=" + real?.position + " scale=" + real?.scaleVector + " from=" + from + " to=" + to)
         }
-        val tag = labelPlate(layer, "20 cm", true)
+
+        // The label path draws reliably, so the arrow is a bold navy "← 20 cm" label with a white outline.
+        val layer = Entity()
+        val tag = arrowLabel(layer, "← 20 cm")
         val midPt = Pt((from.x + to.x) / 2.0, (from.y + to.y) / 2.0)
         tag.editPose {
-            // Beside the arrow midpoint, toward the entrance, clear of A3 IN.
-            position = positionOf(Pt(midPt.x - 4.0, midPt.y - 62.0), 70.0)
-            scaleVector = Vector3(1.0f, 0.8f, 1f)
+            // In front of the gap between A3 and the destination, clear of the chair labels.
+            position = positionOf(Pt(midPt.x, midPt.y - 70.0), 60.0)
+            scaleVector = Vector3(1.3f, 1.1f, 1f)
         }
         slideLayer = layer
         placeLayer(content, layer)
-        // Box meshes parented to this layer did not draw on the emulator, while the label plane did.
-        // Hand each box to the view directly, with the layer's tilt applied.
-        for (child in layer.getChildren().toList()) {
-            if (child.getName() == "make-room-label") continue
-            val local = child.components.get(TransformComponent::class.java) ?: continue
-            val lp = local.position
-            val lr = local.eulerAngles
-            val ls = local.scaleVector
-            check(layer.removeChild(child))
-            child.editPose {
-                position = lp
-                eulerAngles = lr
-                scaleVector = ls
-            }
-            tiltIntoView(child)
-            val pose = child.components.get(TransformComponent::class.java)
-            val base = tilted[layer]?.first
-            if (pose != null && base != null) {
-                // tiltIntoView treats the child's local position as a root position. Offset by the tilted layer origin.
-                val a = Math.toRadians(VIEW_PITCH)
-                val c = Math.cos(a).toFloat()
-                val sn = Math.sin(a).toFloat()
-                pose.position = Vector3(
-                    pose.position.x + base.x,
-                    pose.position.y + (base.y * c - base.z * sn),
-                    pose.position.z + (base.y * sn + base.z * c),
-                )
-                child.components.set(pose)
-            }
-            content.addEntity(child)
-            shown.add(child)
-            slidePieces.add(child)
-        }
-        for (child in layer.getChildren()) {
-            val pose = child.components.get(TransformComponent::class.java)
-            android.util.Log.i("MakeRoomTap", "SlideHint child=" + child.getName() + " pos=" + pose?.position + " scale=" + pose?.scaleVector + " layerPos=" + layer.components.get(TransformComponent::class.java)?.position + " from=" + from + " to=" + to)
-        }
     }
 
     /** When the route fails at a turn, ring that bend in red and name it, apart from the door-turn circle. */
