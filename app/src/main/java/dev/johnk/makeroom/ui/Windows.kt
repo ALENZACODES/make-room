@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -748,16 +749,17 @@ private fun PlanButton(label: String, selected: Boolean, onClick: () -> Unit) {
     ) { Text(if (selected) "\u2713 " + label else label) }
 }
 
-/** A choice button that is filled when it is the current choice. */
+/** A choice button that is filled when it is the current choice. The label stays on one line. */
 @Composable
 private fun ChoiceButton(label: String, selected: Boolean, onClick: () -> Unit) {
     if (selected) {
         Button(
             onClick = onClick,
             colors = ButtonDefaults.buttonColors(Palette.navy, Palette.white),
-        ) { Text(label) }
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+        ) { Text(label, maxLines = 1, softWrap = false) }
     } else {
-        Button(onClick = onClick) { Text(label) }
+        Button(onClick = onClick, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) { Text(label, maxLines = 1, softWrap = false) }
     }
 }
 
@@ -767,7 +769,7 @@ private fun Body(text: String, modifier: Modifier = Modifier) =
 
 private val introText = listOf(
     "1 of 3. Pick the guest's seat with the seat buttons, or tap a chair in the room.",
-    "2 of 3. Step through the dinner in the Timeline on your left.",
+    "2 of 3. Step through the dinner with the Timeline button.",
     "3 of 3. Press Show the plan to see who keeps a chair tucked in.",
 )
 
@@ -827,75 +829,53 @@ private fun StatusStrip(scene: SceneSnapshot) {
     }
 }
 
-/** Room window: the dining room as a 3D tabletop model or a flat map, with the controls. */
+/** Room window: the dining room stays in the centre, with the controls above it and the Timeline or Move Sheet beside it. */
 @Composable
 fun RoomWindow(modifier: Modifier = Modifier) {
     val state = DinnerState
     val navigator = LocalSpatialNavigator.current
-    // The side windows sit mostly outside the emulator frame, so the
-    // Timeline and the Move Sheet open as panels inside the Room.
+    // The Timeline and the Move Sheet open as a column beside the room, so the room stays visible.
     val panel = remember { mutableStateOf(0) }
     var volumeOpen by remember { mutableStateOf(false) }
+    val volumeFailed = remember { mutableStateOf(false) }
+    val legendOpen = remember { mutableStateOf(false) }
     val scene = state.scene()
-    Row(modifier = modifier.fillMaxSize().background(Palette.white).padding(20.dp)) {
-        Column(modifier = Modifier.width(330.dp).fillMaxHeight().verticalScroll(rememberScrollState())) {
+    Column(modifier = modifier.fillMaxSize().background(Palette.white).padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Make Room", style = PicoTheme.typography.titleLarge)
-            Body("Same table. Same seat. Nobody has to get up.")
-            Spacer(Modifier.height(12.dp))
-
-            Text("Room", style = PicoTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                state.rooms.forEachIndexed { i, room ->
-                    ChoiceButton(room.name, i == state.roomIndex) { state.chooseRoom(i) }
-                }
+            Spacer(Modifier.width(8.dp))
+            state.rooms.forEachIndexed { i, room ->
+                ChoiceButton(room.name, i == state.roomIndex) { state.chooseRoom(i) }
             }
-            Spacer(Modifier.height(12.dp))
-
-            Text("Guest seat: " + state.seatId, style = PicoTheme.typography.titleMedium)
-            Body("Pick a seat with the buttons, or tap a chair in the room.")
+            Spacer(Modifier.width(8.dp))
+            Body("Seat " + state.seatId)
             for (row in listOf("B", "A")) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    state.room.chairs.filter { it.id.startsWith(row) }.forEach { chair ->
-                        ChoiceButton(chair.id, chair.id == state.seatId) { state.chooseSeat(chair.id) }
-                    }
+                state.room.chairs.filter { it.id.startsWith(row) }.forEach { chair ->
+                    ChoiceButton(chair.id, chair.id == state.seatId) { state.chooseSeat(chair.id) }
                 }
-                Spacer(Modifier.height(6.dp))
             }
-            Spacer(Modifier.height(8.dp))
-
-            Text("Moment: " + state.moment.label, style = PicoTheme.typography.titleMedium)
-            for (row in Moment.entries.chunked(2)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { m ->
-                        val plan = if (state.showPlan) state.result?.best else state.result?.current
-                        val check = plan?.checks?.firstOrNull { it.moment == m }
-                        val word = when {
-                            check == null -> ""
-                            check.ok -> " open"
-                            else -> " blocked"
-                        }
-                        ChoiceButton(m.label + word, m == state.moment) { state.chooseMoment(m) }
-                    }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Moment.entries.forEach { m ->
+                val plan = if (state.showPlan) state.result?.best else state.result?.current
+                val check = plan?.checks?.firstOrNull { it.moment == m }
+                val word = when {
+                    check == null -> ""
+                    check.ok -> " open"
+                    else -> " blocked"
                 }
-                Spacer(Modifier.height(6.dp))
+                ChoiceButton(m.label + word, m == state.moment) { state.chooseMoment(m) }
             }
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PlanButton(if (state.showPlan) "Showing the plan" else "Show the plan", state.showPlan) { state.setPlanShown(!state.showPlan) }
+            PlanButton(if (state.showPlan) "Showing the plan" else "Show the plan", state.showPlan) { state.setPlanShown(!state.showPlan) }
+            if (LIFE_SIZE_READY) {
+                ChoiceButton("Stand in the room", state.view == RoomView.LIFE_SIZE) { state.chooseView(RoomView.LIFE_SIZE) }
             }
-            Spacer(Modifier.height(12.dp))
-            Text("View", style = PicoTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChoiceButton("3D model", state.view == RoomView.MODEL) { state.chooseView(RoomView.MODEL) }
-                ChoiceButton("Flat map", state.view == RoomView.FLAT) { state.chooseView(RoomView.FLAT) }
-            }
-            Spacer(Modifier.height(6.dp))
-
-            val volumeFailed = remember { mutableStateOf(false) }
-
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             ActionButton(if (volumeOpen) "Close 3D model window" else "Open 3D model window") {
                 volumeFailed.value = false
-
                 try {
                     if (volumeOpen) {
                         navigator.closeWindowContainer(MODEL_WINDOW)
@@ -908,56 +888,54 @@ fun RoomWindow(modifier: Modifier = Modifier) {
                     volumeFailed.value = true
                 }
             }
-
-            if (volumeFailed.value) {
-                Body("The 3D window is unavailable. The Room view is still available.")
-            }
-
-            if (LIFE_SIZE_READY) {
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ChoiceButton("Stand in the room", state.view == RoomView.LIFE_SIZE) { state.chooseView(RoomView.LIFE_SIZE) }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChoiceButton("Timeline", panel.value == 1) { panel.value = if (panel.value == 1) 0 else 1 }
-                ChoiceButton("Move Sheet", panel.value == 2) { panel.value = if (panel.value == 2) 0 else 2 }
-            }
-            Spacer(Modifier.height(16.dp))
-            Legend(state.view, scene, planShown = state.showPlan)
+            ChoiceButton("Timeline", panel.value == 1) { panel.value = if (panel.value == 1) 0 else 1 }
+            ChoiceButton("Move Sheet", panel.value == 2) { panel.value = if (panel.value == 2) 0 else 2 }
+            Spacer(Modifier.width(6.dp))
+            ChoiceButton("3D model", state.view == RoomView.MODEL) { state.chooseView(RoomView.MODEL) }
+            ChoiceButton("Flat map", state.view == RoomView.FLAT) { state.chooseView(RoomView.FLAT) }
+            ChoiceButton("Legend", legendOpen.value) { legendOpen.value = !legendOpen.value }
+            if (volumeFailed.value) Body("The 3D window is unavailable. The Room view is still available.")
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.height(6.dp))
         val mode = when (state.view) {
             RoomView.MODEL -> RoomViewMode.MODEL
             RoomView.FLAT -> RoomViewMode.MAP
             RoomView.LIFE_SIZE -> if (LIFE_SIZE_READY) RoomViewMode.STAND else RoomViewMode.MODEL
         }
-        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-        if (panel.value == 1) {
-            TimelineWindow()
-        } else if (panel.value == 2) {
-            MoveSheetWindow()
-        } else {
-        BoxModelView(
-            room = state.room,
-            scene = scene,
-            guestWidthCm = state.guest.widthCm,
-            mode = mode,
-            onBoxTap = { state.chooseSeat(it) },
-            modifier = Modifier.fillMaxSize(),
-            yawDeg = 35.0,
-            pitchDeg = 35.0,
-            doorWidthCm = 90.0,
-        )
-        if (state.introStep <= 2) {
-            Box(Modifier.align(Alignment.BottomCenter).padding(12.dp).width(420.dp)) { Intro() }
-        }
-        }
+        Row(Modifier.weight(1f).fillMaxWidth()) {
+            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                BoxModelView(
+                    room = state.room,
+                    scene = scene,
+                    guestWidthCm = state.guest.widthCm,
+                    mode = mode,
+                    onBoxTap = { state.chooseSeat(it) },
+                    modifier = Modifier.fillMaxSize(),
+                    yawDeg = 35.0,
+                    pitchDeg = 35.0,
+                    doorWidthCm = 90.0,
+                )
+                if (state.introStep <= 2) {
+                    Box(Modifier.align(Alignment.BottomCenter).padding(12.dp).width(420.dp)) { Intro() }
+                }
+                if (legendOpen.value) {
+                    Column(
+                        Modifier.align(Alignment.TopStart).padding(8.dp).width(330.dp)
+                            .background(Palette.white, RoundedCornerShape(10.dp)).padding(10.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        Legend(state.view, scene, planShown = state.showPlan)
+                    }
+                }
+            }
+            if (panel.value != 0) {
+                Spacer(Modifier.width(10.dp))
+                Box(Modifier.width(if (panel.value == 2) 420.dp else 440.dp).fillMaxHeight()) {
+                    if (panel.value == 1) TimelineWindow() else MoveSheetWindow()
+                }
+            }
         }
         StatusStrip(scene)
-        }
     }
 }
 
@@ -1018,7 +996,7 @@ private fun Legend(view: RoomView, scene: dev.johnk.makeroom.core.SceneSnapshot,
 fun TimelineWindow(modifier: Modifier = Modifier) {
     val state = DinnerState
     val moments = Moment.entries
-    Column(modifier = modifier.fillMaxSize().background(Palette.white).padding(24.dp).verticalScroll(rememberScrollState())) {
+    Column(modifier = modifier.fillMaxSize().background(Palette.white).padding(12.dp).verticalScroll(rememberScrollState())) {
         Text("Timeline", style = PicoTheme.typography.titleLarge)
         Body("Seat " + state.seatId + " in the " + state.room.name.lowercase() + ".")
         Spacer(Modifier.height(12.dp))
@@ -1100,13 +1078,13 @@ private fun StatusRow(a: String, b: String, c: String, current: Boolean, header:
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (header) {
-            Text(a, Modifier.width(150.dp), style = PicoTheme.typography.titleMedium)
-            Text(b, Modifier.width(140.dp), style = PicoTheme.typography.titleMedium)
-            Text(c, Modifier.width(140.dp), style = PicoTheme.typography.titleMedium)
+            Text(a, Modifier.width(104.dp), style = PicoTheme.typography.titleMedium)
+            Text(b, Modifier.width(112.dp), style = PicoTheme.typography.titleMedium)
+            Text(c, Modifier.weight(1f), style = PicoTheme.typography.titleMedium)
         } else {
-            Body((if (current) "\u25B6 " else "") + a, Modifier.width(150.dp))
-            Row(Modifier.width(140.dp)) { StatusChip(b) }
-            Row(Modifier.width(140.dp)) { StatusChip(c) }
+            Body((if (current) "\u25B6 " else "") + a, Modifier.width(104.dp))
+            Row(Modifier.width(112.dp)) { StatusChip(b) }
+            Row(Modifier.weight(1f)) { StatusChip(c) }
         }
     }
 }
@@ -1147,22 +1125,40 @@ private fun turnsAndSeatFit(plan: dev.johnk.makeroom.core.Plan): Boolean =
 @Composable
 private fun RankedPlans(result: DinnerResult) {
     val best = result.best ?: return
-    if (result.ranked.size > 1 || !turnsAndSeatFit(best)) {
-        Spacer(Modifier.height(8.dp))
-        Text("Plans by people asked", style = PicoTheme.typography.titleMedium)
-        result.ranked.forEach { p ->
-            val what = if (p.changes.isEmpty()) "no change" else p.changes.joinToString(", ") { MoveSheetText.line(it).replaceFirstChar { c -> c.lowercase() } }
-            Body(p.peopleAsked.toString() + (if (p.peopleAsked == 1) " person: " else " people: ") + what + ". Route open" + (if (turnsAndSeatFit(p)) ", turning space fits." else ", turning tight."))
+    if (result.ranked.size <= 1 && turnsAndSeatFit(best)) return
+    val open = remember { mutableStateOf(false) }
+    Spacer(Modifier.height(12.dp))
+    ActionButton(if (open.value) "Hide other plans" else "Compare other plans") { open.value = !open.value }
+    if (!open.value) return
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Text("People", Modifier.width(64.dp), style = PicoTheme.typography.titleMedium)
+        Text("Changes", Modifier.weight(1f), style = PicoTheme.typography.titleMedium)
+        Text("Turning", Modifier.width(90.dp), style = PicoTheme.typography.titleMedium)
+    }
+    result.ranked.forEach { p ->
+        val ids = p.changes.joinToString(", ") { ch ->
+            when (ch) {
+                is dev.johnk.makeroom.core.ChairChange.KeepTucked -> ch.chairId + " in"
+                is dev.johnk.makeroom.core.ChairChange.Shift -> ch.chairId + " " + cm(ch.shiftCm) + " cm"
+                else -> MoveSheetText.line(ch)
+            }
+        }.ifEmpty { "none" }
+        Row(
+            Modifier.fillMaxWidth().background(if (p === best) Palette.floor else Palette.white, RoundedCornerShape(8.dp)).padding(vertical = 4.dp, horizontal = 2.dp),
+        ) {
+            Body(p.peopleAsked.toString(), Modifier.width(64.dp))
+            Body(ids, Modifier.weight(1f))
+            Body(if (turnsAndSeatFit(p)) "fits" else "tight", Modifier.width(90.dp))
         }
     }
     if (!turnsAndSeatFit(best)) {
         val more = result.ranked.firstOrNull { it.peopleAsked > best.peopleAsked && turnsAndSeatFit(it) }
         Spacer(Modifier.height(6.dp))
-        if (more != null) {
-            Body("Asking " + more.peopleAsked + " people instead of " + best.peopleAsked + " gives room to turn and space beside the seat.")
-        } else {
-            Body("No plan within the limits gives full turning space at the door and the seat.")
-        }
+        Body(
+            if (more != null) "Asking " + more.peopleAsked + " people instead of " + best.peopleAsked + " gives room to turn and space beside the seat."
+            else "No plan within the limits gives full turning space at the door and the seat.",
+        )
     }
 }
 
@@ -1170,41 +1166,14 @@ private fun RankedPlans(result: DinnerResult) {
 private fun PlanDetails(result: DinnerResult) {
     val state = DinnerState
     val best = result.best
-    val before = MoveSheetText.blockedMoments(result.current)
-    Body("Before: " + if (before.isEmpty()) "the route is open at all four moments." else "the route is blocked at " + before.joinToString(" and ") { it.label.lowercase() } + ".")
-    Spacer(Modifier.height(8.dp))
-
-    when {
-        result.current.works -> {
-            Body("Nothing needs to change. The guest can reach this seat, leave and come back at every moment.")
-        }
-        best == null -> {
-            Body("No plan within the limits opens the route for this seat.")
-        }
-        else -> {
-            Text("The plan", style = PicoTheme.typography.titleMedium)
-            if (best.changes.isEmpty()) Body("No change needed.")
-            best.changes.forEachIndexed { i, ch -> Body((i + 1).toString() + ". " + MoveSheetText.line(ch)) }
-            Spacer(Modifier.height(8.dp))
-            Body("People asked to keep a chair tucked in: " + best.peopleAsked + ". Nobody has to get up.")
-            if (best.totalShiftCm > 0) Body("Total chair movement: " + cm(best.totalShiftCm) + " cm.")
-            val after = MoveSheetText.blockedMoments(best)
-            Body("After: " + if (after.isEmpty()) "the route is open at all four moments." else "still blocked at " + after.joinToString(" and ") { it.label.lowercase() } + ".")
-            Body("Plans checked: " + result.plansTried + ".")
-            RankedPlans(result)
-            if (best.changes.any { it is ChairChange.KeepTucked }) {
-                Body("Keeping a chair tucked in means that person does not pull it out during the meal.")
-            }
-        }
-    }
-    Spacer(Modifier.height(8.dp))
-    if (best != null && !result.current.works) {
-        Text("Same table. Same seat. Nobody has to get up.", style = PicoTheme.typography.titleMedium)
-    }
-    Spacer(Modifier.height(12.dp))
+    val lines = dev.johnk.makeroom.core.moveSheetSummary(result)
+    Text(lines.first(), style = PicoTheme.typography.titleMedium)
+    lines.drop(1).forEach { Body(it) }
+    Spacer(Modifier.height(10.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         PlanButton(if (state.showPlan) "Showing the plan" else "Show the plan in the room", state.showPlan) { state.setPlanShown(!state.showPlan) }
     }
+    RankedPlans(result)
 }
 
 @Composable

@@ -175,3 +175,41 @@ fun SceneSnapshot.boxes(
     }
     return out
 }
+
+/**
+ * The Move Sheet as a few short lines: who is asked, what they keep tucked in, how many moments
+ * are open, whether turning space is still limited, and how many plans were checked.
+ */
+fun moveSheetSummary(result: DinnerResult): List<String> {
+    val out = mutableListOf<String>()
+    val best = result.best
+    fun list(ids: List<String>) = when (ids.size) {
+        0 -> ""
+        1 -> ids[0]
+        else -> ids.dropLast(1).joinToString(", ") + " and " + ids.last()
+    }
+    fun turningTight(plan: Plan) = plan.checks.any {
+        !it.toSeat.turnAtDoorFits || !it.toSeat.turnAtSeatFits || !it.backToDoor.turnAtDoorFits || !it.backToDoor.turnAtSeatFits || !it.seatSpaceFits
+    }
+    if (result.current.works) {
+        out.add("Nothing needs to change.")
+        out.add("4 of 4 moments open.")
+        if (turningTight(result.current)) out.add("Turning space remains limited.")
+        return out
+    }
+    if (best == null) {
+        out.add("No plan within the limits opens the route for this seat.")
+        out.add(result.plansTried.toString() + " plans evaluated.")
+        return out
+    }
+    val n = best.peopleAsked
+    out.add(n.toString() + (if (n == 1) " person." else " people.") + " Nobody gets up.")
+    val tucked = best.changes.filterIsInstance<ChairChange.KeepTucked>().map { it.chairId }
+    if (tucked.isNotEmpty()) out.add("Keep " + list(tucked) + " tucked in.")
+    best.changes.filterIsInstance<ChairChange.Shift>().forEach { out.add(MoveSheetText.line(it) + ".") }
+    val open = best.checks.count { it.ok }
+    out.add(open.toString() + " of " + best.checks.size + " moments open.")
+    if (turningTight(best)) out.add("Turning space remains limited.")
+    out.add(result.plansTried.toString() + " plans evaluated.")
+    return out
+}

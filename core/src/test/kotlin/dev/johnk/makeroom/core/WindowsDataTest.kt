@@ -175,4 +175,18 @@ class WindowsDataTest {
             assertTrue(id + " shows the same number at the door and the seat: " + lines, kotlin.math.abs(free(door) - free(seatLine)) > 1.0)
         }
     }
+
+    @Test
+    fun moveSheetSummaryIsShortAndNamesTheTuckedChairs() {
+        val room = SampleRooms.sixSeatDinner()
+        val result = DinnerSolver(room, guest).solve("B2")
+        val lines = moveSheetSummary(result)
+        println(lines)
+        assertTrue(lines.size <= 6)
+        val best = result.best!!
+        val tucked = best.changes.filterIsInstance<ChairChange.KeepTucked>().map { it.chairId }
+        if (tucked.isNotEmpty()) assertTrue(lines.any { it.startsWith("Keep ") && tucked.all { id -> it.contains(id) } })
+        assertTrue(lines.any { it.endsWith("moments open.") })
+        assertTrue(lines.last().endsWith("plans evaluated."))
+    }
 }

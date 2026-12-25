@@ -161,7 +161,7 @@ fun BoxModelView(
     }
 
     var zoom by remember(room.id) {
-        mutableStateOf(1.0)
+        mutableStateOf(1.12)
     }
 
     val transition = updateTransition(
@@ -323,7 +323,7 @@ fun BoxModelView(
                 ) {
                     yaw = normaliseYaw(yawDeg)
                     pitch = pitchDeg.coerceIn(18.0, 80.0)
-                    zoom = 1.0
+                    zoom = 1.12
                 }
 
                 CameraButton(
@@ -1262,6 +1262,17 @@ private class RoomGeometry(
         return blocked[row * scene.cols + column]
     }
 
+    /**
+     * The way back starts at the seat and ends at the door, so the doorway is joined to its last
+     * point. Joining it to the first point would draw a line from the door to the seat.
+     */
+    private fun endAtThreshold(points: List<Vec>): List<Vec> {
+        if (points.isEmpty()) return points
+        val last = points.last()
+        if (last.y <= 0.5) return points
+        return points + Vec(room.entrance.x, 0.0)
+    }
+
     private fun fromThreshold(points: List<Vec>): List<Vec> {
         if (points.isEmpty()) return points
         val first = points.first()
@@ -1411,7 +1422,7 @@ private class RoomGeometry(
         }
 
         if (scene.check.ok && scene.moment == dev.johnk.makeroom.core.Moment.RETURN) {
-            val back = fromThreshold(cleanPoints(returning.path))
+            val back = endAtThreshold(cleanPoints(returning.path))
 
             if (back.size >= 2) {
                 val offset = offsetPolyline(
