@@ -1702,7 +1702,7 @@ private fun updateChairs(
         val mid = Pt((from.x + to.x) / 2.0, (from.y + to.y) / 2.0)
         mark.editPose {
             position = positionOf(mid, 4.0)
-            eulerAngles = EulerAngles(modelAngle(-90.0), 0f, 0f)
+            eulerAngles = EulerAngles(0f, 0f, modelAngle(90.0))
             scaleVector = Vector3(1f, 1f, 1f)
         }
         val call = slideCallout(layer)
