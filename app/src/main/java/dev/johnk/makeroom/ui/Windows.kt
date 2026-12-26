@@ -87,6 +87,10 @@ private const val MODEL_WINDOW = "ModelWindow"
 private const val MODEL_SCALE = 0.1280
 private const val METRES_PER_CM = MODEL_SCALE / 100.0
 
+// Display scale of the whole model, and how far it is lifted in the view, in metres.
+private const val MODEL_FIT = 1.85f
+private const val MODEL_LIFT = 0.09f
+
 // Pitch of the tabletop view, in degrees from flat.
 private const val VIEW_PITCH = 42.0
 
@@ -102,9 +106,9 @@ internal fun SpatialAppScope.registerModelWindow() {
         form = Form.Volumetric,
         properties = {
             defaultSize = WindowContainerSize(
-                1.22f,
-                1.0f,
-                1.0f,
+                2.26f,
+                1.85f,
+                1.85f,
                 LengthUnit.Meters,
             )
 
@@ -1673,12 +1677,12 @@ private fun updateChairs(
         // far enough left that its right edge clears the outer ring.
         val plateHalfCm = 0.17 / METRES_PER_CM
         // While Why is open the model is smaller and the left edge clips this plate, so move it inward.
-        val plateAt = Pt(door.x + outerR + plateHalfCm + 70.0, door.y - 28.0)
+        val plateAt = Pt(door.x - outerR - plateHalfCm - 30.0, door.y - 28.0)
         tag.editPose {
             position = positionOf(plateAt, 70.0)
             scaleVector = Vector3(1f, 1f, 1f)
         }
-        val leadFrom = Pt(door.x - outerR + 36.0, door.y)
+        val leadFrom = Pt(door.x - outerR, door.y)
         val leadTo = Pt(plateAt.x + plateHalfCm, plateAt.y)
         val leadLen = kotlin.math.hypot(leadTo.x - leadFrom.x, leadTo.y - leadFrom.y)
         if (leadLen > 1.0) {
@@ -1851,8 +1855,8 @@ private fun updateChairs(
                 }
             }
         }
-        // One textured arrow plate, centred between A3 and the ghost, just above the backrests.
-        // Wider than the 20 cm gap, so the shaft starts over A3 and the head ends over the ghost.
+        // One textured arrow plate in front of the two chairs, toward the camera, at seat height.
+        // The drawn arrow runs from A3's front edge to the ghost's front edge, with the text above it.
         val dx = to.x - from.x
         val dy = to.y - from.y
         val len = kotlin.math.hypot(dx, dy)
@@ -1861,12 +1865,18 @@ private fun updateChairs(
         val holder = Entity()
         val arrow = slideArrowPlate(holder)
         check(holder.removeChild(arrow))
-        val plateCm = 78.0
+        // The drawn arrow runs from pixel 900 to pixel 150 of 1024, pointing left.
+        val plateCm = len * 1024.0 / 750.0
         val plateM = (plateCm * m).toFloat()
         val plateH = plateM * 420f / 1024f
-        val plateAt = Pt((from.x + to.x) / 2.0, (from.y + to.y) / 2.0)
+        // Texture centre is pixel 512; the drawn arrow centre is pixel 525. Shift so the drawn ends land on from and to.
+        val shiftCm = (525.0 - 512.0) / 1024.0 * plateCm
+        val mid = Pt((from.x + to.x) / 2.0, (from.y + to.y) / 2.0)
+        // In front of the seats, toward the camera. y grows toward the back of the view.
+        val frontCm = a3.chair.depthCm / 2.0 + 8.0
+        val plateAt = Pt(mid.x - ux * shiftCm, mid.y - uy * shiftCm - frontCm)
         arrow.editPose {
-            position = positionOf(plateAt, 108.0)
+            position = positionOf(plateAt, 46.0)
             scaleVector = Vector3(plateM / 0.20f, plateH / 0.082f, 1f)
             // Face the camera, the same way the labels do.
             eulerAngles = EulerAngles(0f, 0f, 0f)
@@ -1878,7 +1888,6 @@ private fun updateChairs(
         chairs["A1"]?.label?.editPose { position = Vector3((-70.0 * METRES_PER_CM).toFloat(), (190.0 * METRES_PER_CM).toFloat(), 0.03f) }
         // Lift A2 IN and A3 IN so they do not cover the landing chair.
         chairs["A2"]?.label?.editPose { position = Vector3((-30.0 * METRES_PER_CM).toFloat(), (250.0 * METRES_PER_CM).toFloat(), 0.03f) }
-        chairs["A3"]?.label?.editPose { position = Vector3((96.0 * METRES_PER_CM).toFloat(), (230.0 * METRES_PER_CM).toFloat(), 0.03f) }
         chairs["B2"]?.label?.editPose { position = Vector3((-36.0 * METRES_PER_CM).toFloat(), (118.0 * METRES_PER_CM).toFloat(), 0.03f) }
         slideLayer = layer
         placeLayer(content, layer)
@@ -2010,7 +2019,7 @@ fun show(
         for ((id, node) in chairs) {
             val dx = when (id) {
                 // After the slide, keep A3 IN over the chair itself.
-                "A3" -> if (slid != 0.0) 76.0 else 16.0
+                "A3" -> 0.0
                 // B3 IN sits left of B3, clear of A3 IN.
                 "B3" -> if (scene.chairs.firstOrNull { it.chair.id == "B3" }?.keptTucked == true) 18.0 else 0.0
                 else -> 0.0
@@ -2082,9 +2091,9 @@ fun show(
         val lift = if (piece.getName() == "make-room-close" || piece.getParent()?.getName() == "make-room-close") 0f else 0.02f
         pose.position = Vector3(base.x, base.y * c - base.z * sn + lift - 0.055f, base.y * sn + base.z * c)
         pose.eulerAngles = EulerAngles(baseRot.pitch + modelAngle(VIEW_PITCH), baseRot.yaw, baseRot.roll)
-        // The model view keeps the full window, so Why does not move or resize the model.
-        val fit = 1f
-        pose.position = Vector3(pose.position.x * fit, pose.position.y * fit, pose.position.z * fit)
+        // Enlarge the whole model about the view centre, and lift it so it fills the upper part of the view above the panel.
+        val fit = MODEL_FIT
+        pose.position = Vector3(pose.position.x * fit, pose.position.y * fit + MODEL_LIFT, pose.position.z * fit)
         // Scale each top-level piece about its own centre, from its saved size, so repeated draws do not shrink it.
         val baseScale = baseScales.getOrPut(piece) { pose.scaleVector }
         pose.scaleVector = if (fit != 1f) Vector3(baseScale.x * fit, baseScale.y * fit, baseScale.z * fit) else baseScale
