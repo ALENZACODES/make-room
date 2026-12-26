@@ -798,6 +798,33 @@ private fun slideCallout(parent: Entity): Entity {
 }
 
 
+
+private fun cmPlate(parent: Entity): Entity {
+    val bmp = android.graphics.Bitmap.createBitmap(320, 140, android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bmp)
+    canvas.drawColor(android.graphics.Color.WHITE)
+    val ink = android.graphics.Color.rgb(153, 0, 0)
+    val border = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    border.color = ink
+    border.style = android.graphics.Paint.Style.STROKE
+    border.strokeWidth = 10f
+    canvas.drawRect(5f, 5f, 315f, 135f, border)
+    val text = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    text.color = ink
+    text.typeface = android.graphics.Typeface.DEFAULT_BOLD
+    text.isFakeBoldText = true
+    text.textAlign = android.graphics.Paint.Align.CENTER
+    text.textSize = 84f
+    canvas.drawText("20 cm", 160f, 96f, text)
+    val mat = UnlitMaterial.create(BlendingMode.OPAQUE)
+    mat.setBaseColor(Color4.fromSRGBHex("#FFFFFF"))
+    mat.setBaseColorTexture(TextureResource.create(bmp))
+    val plate = ModelEntity(MeshResource.createPlane(0.16f, 0.07f, 0.004f), mat)
+    plate.setName("make-room-slide-arrow")
+    check(parent.addChild(plate))
+    return plate
+}
+
 private fun slideArrowPlate(parent: Entity): Entity {
     // White plate: navy arrow pointing left, with "20 cm left" above the shaft.
     val bmp = android.graphics.Bitmap.createBitmap(1024, 420, android.graphics.Bitmap.Config.ARGB_8888)
@@ -1677,15 +1704,15 @@ private fun updateChairs(
         // Beside the circle, on the open floor to its left, so the plate stays off the rings and the panel.
         // The plate is 0.34 m wide, about 210 cm in room units, so its centre sits
         // far enough left that its right edge clears the outer ring.
-        val plateHalfCm = 0.17 / METRES_PER_CM
-        // While Why is open the model is smaller and the left edge clips this plate, so move it inward.
-        val plateAt = Pt(door.x - outerR - plateHalfCm - 30.0, door.y - 28.0)
+        // Above the door circle, inside the model, so the left window edge cannot clip the plate.
+        // Higher above the door circle, clear of the A1 and A2 labels.
+        val plateAt = Pt(door.x + 10.0, door.y + outerR + 20.0)
         tag.editPose {
-            position = positionOf(plateAt, 70.0)
+            position = positionOf(plateAt, 150.0)
             scaleVector = Vector3(1f, 1f, 1f)
         }
-        val leadFrom = Pt(door.x - outerR, door.y)
-        val leadTo = Pt(plateAt.x + plateHalfCm, plateAt.y)
+        val leadFrom = Pt(door.x, door.y + outerR)
+        val leadTo = Pt(plateAt.x, plateAt.y - 18.0)
         val leadLen = kotlin.math.hypot(leadTo.x - leadFrom.x, leadTo.y - leadFrom.y)
         if (leadLen > 1.0) {
             val leadMid = Pt((leadFrom.x + leadTo.x) / 2.0, (leadFrom.y + leadTo.y) / 2.0)
@@ -1857,35 +1884,60 @@ private fun updateChairs(
                 }
             }
         }
-        // One textured arrow plate in front of the two chairs, toward the camera, at seat height.
-        // The drawn arrow runs from A3's front edge to the ghost's front edge, with the text above it.
+        // Move arrow drawn like the floor route: a thick red line from under A3's centre
+        // to under the ghost's centre, with a two-stroke head inside the ghost footprint.
         val dx = to.x - from.x
         val dy = to.y - from.y
         val len = kotlin.math.hypot(dx, dy)
         val ux = dx / len
         val uy = dy / len
-        val holder = Entity()
-        val arrow = slideArrowPlate(holder)
-        check(holder.removeChild(arrow))
-        // The drawn arrow runs from pixel 900 to pixel 150 of 1024, pointing left.
-        val plateCm = len * 1024.0 / 750.0
-        val plateM = (plateCm * m).toFloat()
-        val plateH = plateM * 420f / 1024f
-        // Texture centre is pixel 512; the drawn arrow centre is pixel 525. Shift so the drawn ends land on from and to.
-        val shiftCm = (525.0 - 512.0) / 1024.0 * plateCm
+        val red = solid("#990000")
+        fun floorSeg(a: Pt, b: Pt, widthCm: Double) {
+            val sx = b.x - a.x
+            val sy = b.y - a.y
+            val segLen = kotlin.math.hypot(sx, sy)
+            if (segLen < 0.5) return
+            val mid = Pt((a.x + b.x) / 2.0, (a.y + b.y) / 2.0)
+            val part = ModelEntity(mesh, red)
+            part.setName("make-room-slide-arrow")
+            part.editPose {
+                position = positionOf(mid, 6.0)
+                // Long axis is Z, same convention as the door-turn leader.
+                scaleVector = modelVector(widthCm * m, 2.4 * m, segLen * m)
+                eulerAngles = EulerAngles(0f, modelAngle(Math.toDegrees(kotlin.math.atan2(sx, -sy))), 0f)
+            }
+            placeLayer(content, part)
+            slidePieces.add(part)
+        }
+        floorSeg(from, to, 9.0)
+        // Two strokes back from the tip, inside the ghost footprint (about 45 by 50 cm).
+        val headLen = 14.0
+        val headAng = Math.toRadians(32.0)
+        val backX = -ux
+        val backY = -uy
+        for (sign in listOf(-1.0, 1.0)) {
+            val ca = kotlin.math.cos(sign * headAng)
+            val sa = kotlin.math.sin(sign * headAng)
+            val hx = backX * ca - backY * sa
+            val hy = backX * sa + backY * ca
+            floorSeg(to, Pt(to.x + hx * headLen, to.y + hy * headLen), 7.0)
+        }
+        // "20 cm" plate just in front of the arrow, on the camera side of the floor, facing the camera.
+        val tagHolder = Entity()
+        val tag = cmPlate(tagHolder)
+        check(tagHolder.removeChild(tag))
         val mid = Pt((from.x + to.x) / 2.0, (from.y + to.y) / 2.0)
-        // In front of the seats, toward the camera. y grows toward the back of the view.
-        val frontCm = a3.chair.depthCm / 2.0 + 8.0
-        val plateAt = Pt(mid.x - ux * shiftCm, mid.y - uy * shiftCm - frontCm)
-        arrow.editPose {
-            position = positionOf(plateAt, 46.0)
-            scaleVector = Vector3(plateM / 0.20f, plateH / 0.082f, 1f)
-            // Face the camera, the same way the labels do.
+        // Further toward the camera and lower, so the plate sits on the open floor in front of the arrow.
+        val frontCm = a3.chair.depthCm / 2.0 + 62.0
+        val tagAt = Pt(mid.x, mid.y - frontCm)
+        tag.editPose {
+            position = positionOf(tagAt, 8.0)
+            scaleVector = Vector3(1.05f, 1.05f, 1f)
             eulerAngles = EulerAngles(0f, 0f, 0f)
         }
-        placeLayer(content, arrow)
-        slidePieces.add(arrow)
-        android.util.Log.i("MakeRoomTap", "Slide arrow plate plateCm=" + plateCm + " from=" + from + " to=" + to)
+        placeLayer(content, tag)
+        slidePieces.add(tag)
+        android.util.Log.i("MakeRoomTap", "Slide arrow floor from=" + from + " to=" + to)
         // Move the A1 label up and left so it does not cover the landing chair.
         chairs["A1"]?.label?.editPose { position = Vector3((-70.0 * METRES_PER_CM).toFloat(), (190.0 * METRES_PER_CM).toFloat(), 0.03f) }
         // Lift A2 IN and A3 IN so they do not cover the landing chair.
@@ -2019,19 +2071,22 @@ fun show(
     run {
         val slid = scene.chairs.firstOrNull { it.chair.id == "A3" }?.shiftCm ?: 0.0
         for ((id, node) in chairs) {
+            val a3Tucked = scene.chairs.firstOrNull { it.chair.id == "A3" }?.keptTucked == true
+            val b3Tucked = scene.chairs.firstOrNull { it.chair.id == "B3" }?.keptTucked == true
             val dx = when (id) {
-                // After the slide, keep A3 IN over the chair itself.
-                "A3" -> 0.0
-                // B3 IN sits left of B3, clear of A3 IN.
-                "B3" -> if (scene.chairs.firstOrNull { it.chair.id == "B3" }?.keptTucked == true) 18.0 else 0.0
+                // Keep A3 IN over its own backrest, shifted left so B3 IN cannot cover it.
+                "A3" -> if (a3Tucked && b3Tucked && slid == 0.0) -42.0 else 0.0
+                // B3 IN sits to the right of B3, clear of A3 IN.
+                "B3" -> if (b3Tucked) 48.0 else 0.0
                 else -> 0.0
             }
             val lift = when {
                 id == "A2" -> 124.0
                 id == "A3" && slid != 0.0 -> 118.0
-                // Tucked A3: sit the label above the backrest so the chair does not hide it.
-                id == "A3" && scene.chairs.firstOrNull { it.chair.id == "A3" }?.keptTucked == true -> 176.0
-                id == "B3" && scene.chairs.firstOrNull { it.chair.id == "B3" }?.keptTucked == true -> 146.0
+                // Tucked A3: above its own backrest.
+                id == "A3" && a3Tucked -> 168.0
+                // Tucked B3: above its own backrest, higher than A3 IN so the plates do not meet.
+                id == "B3" && b3Tucked -> 210.0
                 id.startsWith("B") -> 70.0
                 else -> 108.0
             }
