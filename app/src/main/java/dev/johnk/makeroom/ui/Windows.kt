@@ -157,7 +157,7 @@ private fun ModelWindow() {
         }
 
         BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(bottom = 8.dp)) {
-        val lockedModelHeight = (maxHeight - (if (state.whyOpen) 956.dp else 876.dp)).coerceAtLeast(200.dp)
+        val lockedModelHeight = (maxHeight - 876.dp).coerceAtLeast(200.dp)
         Column(
             modifier = Modifier.fillMaxSize(),
         ) {
@@ -295,7 +295,7 @@ private fun ModelWindow() {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(if (state.whyOpen) 940.dp else 860.dp)
+                    .height(860.dp)
                     .padding(horizontal = 10.dp, vertical = 2.dp)
                     .background(Palette.white, RoundedCornerShape(12.dp))
                     .padding(horizontal = 14.dp, vertical = 4.dp),
@@ -501,8 +501,8 @@ private fun ModelWindow() {
                             .border(2.dp, Palette.navy, RoundedCornerShape(10.dp))
                             .padding(horizontal = 12.dp, vertical = 2.dp),
                     ) {
-                        BasicText(text = "Why three chairs?", style = TextStyle(color = Palette.navy, fontSize = 46.sp, fontWeight = FontWeight.Bold))
-                        BasicText(text = why, style = TextStyle(color = Palette.navy, fontSize = 46.sp, fontWeight = FontWeight.Bold))
+                        BasicText(text = "Why three chairs?", style = TextStyle(color = Palette.navy, fontSize = 46.sp, fontWeight = FontWeight.Bold, lineHeight = 50.sp))
+                        BasicText(text = why, style = TextStyle(color = Palette.navy, fontSize = 46.sp, fontWeight = FontWeight.Bold, lineHeight = 50.sp))
                     }
                 }
             }
@@ -1725,16 +1725,16 @@ private fun updateChairs(
         // Lift A2 IN and A3 IN so they do not cover the landing chair.
         chairs["A2"]?.label?.editPose { position = Vector3((-30.0 * METRES_PER_CM).toFloat(), (250.0 * METRES_PER_CM).toFloat(), 0.03f) }
         chairs["A3"]?.label?.editPose { position = Vector3((70.0 * METRES_PER_CM).toFloat(), (255.0 * METRES_PER_CM).toFloat(), 0.03f) }
-        val leadFrom = Pt(to.x - 30.0, to.y)
-        val leadTo = Pt(callAt.x + 70.0, callAt.y)
+        val leadFrom = Pt(to.x - 52.0, to.y - 4.0)
+        val leadTo = Pt(callAt.x + 108.0, callAt.y - 4.0)
         val leadLen = kotlin.math.hypot(leadTo.x - leadFrom.x, leadTo.y - leadFrom.y)
         if (leadLen > 1.0) {
             val leadMid = Pt((leadFrom.x + leadTo.x) / 2.0, (leadFrom.y + leadTo.y) / 2.0)
             box(
                 parent = layer,
                 paint = solid("#011F5B"),
-                centre = positionOf(leadMid, 90.0),
-                size = modelVector(3.0 * METRES_PER_CM, 1.5 * METRES_PER_CM, leadLen * METRES_PER_CM),
+                centre = positionOf(leadMid, 175.0),
+                size = modelVector(5.0 * METRES_PER_CM, 2.0 * METRES_PER_CM, leadLen * METRES_PER_CM),
                 yaw = Math.toDegrees(kotlin.math.atan2(leadTo.x - leadFrom.x, -(leadTo.y - leadFrom.y))),
             )
         }
@@ -1763,8 +1763,8 @@ private fun updateChairs(
         val need = if (leg.blockedByTurn) turnNeedCm else guestWidthCm
         val bendX = pinchPlate(layer)
         bendX.editPose {
-            position = positionOf(p, 150.0)
-            scaleVector = Vector3(1f, 1f, 1f)
+            position = positionOf(Pt(p.x + 62.0, p.y - 8.0), 190.0)
+            scaleVector = Vector3(1.25f, 1.25f, 1f)
         }
         val tag = widePlate(layer, "B3 bend blocked", "", true)
         // y grows away from the entrance, toward the back of the view. Put the label in front of the bend.
