@@ -492,7 +492,7 @@ private fun ModelWindow() {
                 if (state.whyOpen) {
                     // One short line, so the panel stays low enough that the back chair labels stay in view.
                     val names = state.recommendedTucks().joinToString(", ")
-                    val last = if (state.a3SlideCm != 0.0) "Sliding A3 left 20 cm leaves 11 cm spare." else "The turn is 13.5 cm short. Slide A3 left 20 cm."
+                    val last = if (state.a3SlideCm != 0.0) "Slide A3 left 20 cm: 11 cm spare." else "The turn is 13.5 cm short. Slide A3 left 20 cm."
                     val why = "3 chairs needed. No smaller set opens all 4 moments. " + last
                     Column(
                         modifier = Modifier
@@ -1341,7 +1341,7 @@ private fun updateChairs(
         }
 
         val slidHere = id == "A3" && placement.keptTucked && placement.shiftCm != 0.0
-        val labelText = if (slidHere) "A3 IN ←20" else if (placement.keptTucked) id + " IN" else id
+        val labelText = if (slidHere) "A3 ←20" else if (placement.keptTucked) id + " IN" else id
         if (node.labelText != labelText) {
             node.label?.let { oldLabel ->
                 node.parent.removeChild(oldLabel)
@@ -1738,8 +1738,9 @@ private fun updateChairs(
         // Flat navy outline on the floor at A3's landing spot, 20 cm to its left.
         val navy = solid("#011F5B")
         val m = METRES_PER_CM
-        val hw = a3.chair.widthCm / 2.0
-        val hd = a3.chair.depthCm / 2.0
+        val grow = 1.6
+        val hw = a3.chair.widthCm * grow / 2.0
+        val hd = a3.chair.depthCm * grow / 2.0
         val face = Math.toRadians(a3.chair.facingDeg)
         val sideV = Pt(kotlin.math.cos(face), kotlin.math.sin(face))
         val awayV = Pt(-kotlin.math.sin(face), kotlin.math.cos(face))
@@ -1758,9 +1759,9 @@ private fun updateChairs(
         // Pale fill, then a thick navy outline, both raised above the floor marks.
         box(
             parent = layer,
-            paint = solid("#D6DEEC"),
+            paint = solid("#AEBBD6"),
             centre = positionOf(to, 6.0),
-            size = modelVector(a3.chair.widthCm * m, 1.2 * m, a3.chair.depthCm * m),
+            size = modelVector(a3.chair.widthCm * grow * m, 1.2 * m, a3.chair.depthCm * grow * m),
             yaw = a3.chair.facingDeg,
         )
         val outline = listOf(
@@ -1823,7 +1824,7 @@ private fun updateChairs(
         }
         val tag = widePlate(layer, "B3 bend blocked", "", true)
         // y grows away from the entrance, toward the back of the view. Put the label in front of the bend.
-        val at = Pt(p.x + 150.0, p.y - 70.0)
+        val at = Pt(p.x + 225.0, p.y - 70.0)
         tag.editPose {
             position = positionOf(at, 80.0)
             scaleVector = Vector3(0.85f, 0.85f, 0.85f)
