@@ -161,13 +161,15 @@ private fun ModelWindow() {
         }
 
         BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(bottom = 8.dp)) {
+        // The model area takes only the space left above the panel, so the SpatialView never
+        // reaches down over the panel and cannot catch the panel's taps.
         val lockedModelHeight = (maxHeight - 876.dp).coerceAtLeast(200.dp)
         Column(
             modifier = Modifier.fillMaxSize(),
         ) {
             Box(
                 modifier = Modifier
-                    .height(lockedModelHeight)
+                    .weight(1f)
                     .fillMaxWidth()
                     .clipToBounds(),
             ) {
@@ -2027,6 +2029,8 @@ fun show(
             val lift = when {
                 id == "A2" -> 124.0
                 id == "A3" && slid != 0.0 -> 118.0
+                // Tucked A3: sit the label above the backrest so the chair does not hide it.
+                id == "A3" && scene.chairs.firstOrNull { it.chair.id == "A3" }?.keptTucked == true -> 176.0
                 id == "B3" && scene.chairs.firstOrNull { it.chair.id == "B3" }?.keptTucked == true -> 146.0
                 id.startsWith("B") -> 70.0
                 else -> 108.0
