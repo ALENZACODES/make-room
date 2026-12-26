@@ -1347,7 +1347,7 @@ private fun updateChairs(
                 node.parent.removeChild(oldLabel)
                 oldLabel.destroy(false)
             }
-            node.label = labelPlate(node.parent, labelText, placement.keptTucked, wide = false)
+            node.label = labelPlate(node.parent, labelText, placement.keptTucked, wide = slidHere)
             node.labelText = labelText
         }
 
@@ -1783,7 +1783,7 @@ private fun updateChairs(
         // Short connector with arrowhead, one textured plate on the door-turn label path.
         val conn = connectorPlate(layer)
         conn.editPose {
-            position = positionOf(Pt(to.x - hw - 24.0, to.y + 6.0), 84.0)
+            position = positionOf(Pt(to.x - hw - 10.0, to.y + 6.0), 84.0)
             scaleVector = Vector3(1f, 1f, 1f)
         }
         // Move the A1 label up and left so it does not cover the landing chair.
@@ -1926,7 +1926,7 @@ fun show(
         for ((id, node) in chairs) {
             val dx = when (id) {
                 // After the slide, keep A3 IN over the chair itself.
-                "A3" -> if (slid != 0.0) 104.0 else 16.0
+                "A3" -> if (slid != 0.0) 76.0 else 16.0
                 // B3 IN sits left of B3, clear of A3 IN.
                 "B3" -> if (scene.chairs.firstOrNull { it.chair.id == "B3" }?.keptTucked == true) 18.0 else 0.0
                 else -> 0.0
