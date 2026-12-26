@@ -779,6 +779,44 @@ private fun slideCallout(parent: Entity): Entity {
     return plate
 }
 
+
+private fun slideArrowPlate(parent: Entity): Entity {
+    // White plate: navy arrow pointing left, with "20 cm left" above the shaft.
+    val bmp = android.graphics.Bitmap.createBitmap(1024, 420, android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bmp)
+    canvas.drawColor(android.graphics.Color.WHITE)
+    val navy = android.graphics.Color.rgb(1, 31, 91)
+    val border = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    border.color = navy
+    border.style = android.graphics.Paint.Style.STROKE
+    border.strokeWidth = 10f
+    canvas.drawRect(5f, 5f, 1019f, 415f, border)
+    val ink = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    ink.color = navy
+    ink.style = android.graphics.Paint.Style.FILL
+    canvas.drawRect(300f, 262f, 900f, 322f, ink)
+    val head = android.graphics.Path()
+    head.moveTo(330f, 200f)
+    head.lineTo(150f, 292f)
+    head.lineTo(330f, 384f)
+    head.close()
+    canvas.drawPath(head, ink)
+    val text = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    text.color = navy
+    text.typeface = android.graphics.Typeface.DEFAULT_BOLD
+    text.isFakeBoldText = true
+    text.textAlign = android.graphics.Paint.Align.CENTER
+    text.textSize = 120f
+    canvas.drawText("20 cm left", 560f, 150f, text)
+    val mat = UnlitMaterial.create(BlendingMode.OPAQUE)
+    mat.setBaseColor(Color4.fromSRGBHex("#FFFFFF"))
+    mat.setBaseColorTexture(TextureResource.create(bmp))
+    val plate = ModelEntity(MeshResource.createPlane(0.20f, 0.082f, 0.004f), mat)
+    plate.setName("make-room-slide-arrow")
+    check(parent.addChild(plate))
+    return plate
+}
+
 private fun connectorPlate(parent: Entity): Entity {
     val bmp = android.graphics.Bitmap.createBitmap(220, 120, android.graphics.Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(bmp)
@@ -1649,6 +1687,7 @@ private fun updateChairs(
     private val baseScales = mutableMapOf<Entity, Vector3>()
     private var b3Leader: Entity? = null
     private val slidePieces = mutableListOf<Entity>()
+    private val bendPieces = mutableListOf<Entity>()
 
     private var pinchLayer: Entity? = null
 
@@ -1764,44 +1803,71 @@ private fun updateChairs(
                 slidePieces.add(part)
             }
             android.util.Log.i("MakeRoomTap", "Ghost parts added top-level=" + parts.size + " origin=" + origin)
+            // Navy edge pieces around the seat and the backrest, so the pale copy reads as a chair.
+            val edge = 1.6 * m
+            fun edgeBox(cx: Double, cy: Double, cz: Double, sx: Double, sy: Double, sz: Double, yawDeg: Double) {
+                val part = ModelEntity(mesh, navy)
+                part.setName("make-room-ghost-a3")
+                part.editPose {
+                    position = Vector3((origin.x + cx).toFloat(), (origin.y + cy).toFloat(), (origin.z + cz).toFloat())
+                    scaleVector = modelVector(sx, sy, sz)
+                    eulerAngles = EulerAngles(0f, modelAngle(yawDeg), 0f)
+                }
+                placeLayer(content, part)
+                slidePieces.add(part)
+            }
+            for (b in parts) {
+                if (b.id != "A3" && b.id != "A3-back") continue
+                val cx = b.cx - seat.cx
+                val cz = b.cz - seat.cz
+                val yaw = Math.toRadians(b.rotationDeg)
+                val ax = kotlin.math.cos(yaw)
+                val az = -kotlin.math.sin(yaw)
+                val bx = kotlin.math.sin(yaw)
+                val bz = kotlin.math.cos(yaw)
+                val hw = b.sx / 2.0
+                val hh = b.sy / 2.0
+                val hd = b.sz / 2.0
+                // Top and bottom edges, along the width.
+                for (v in listOf(-1.0, 1.0)) {
+                    edgeBox(cx, b.cy + v * hh, cz, b.sx + edge, edge, b.sz + edge, b.rotationDeg)
+                }
+                // Left and right edges, along the height.
+                for (u in listOf(-1.0, 1.0)) {
+                    edgeBox(cx + ax * u * hw, b.cy, cz + az * u * hw, edge, b.sy + edge, b.sz + edge, b.rotationDeg)
+                }
+            }
         }
-        // One continuous arrow above both seats, from A3 to the ghost.
-        val up = 118.0
+        // One textured arrow plate, the same path as the labels, raised above both seats.
+        // It runs from the far edge of A3 to the centre of the ghost, with the head inside the ghost.
         val dx = to.x - from.x
         val dy = to.y - from.y
         val len = kotlin.math.hypot(dx, dy)
         val ux = dx / len
         val uy = dy / len
-        val head = 16.0
-        val shaftEnd = Pt(to.x - ux * head * 0.55, to.y - uy * head * 0.55)
-        val shaftLen = kotlin.math.hypot(shaftEnd.x - from.x, shaftEnd.y - from.y)
-        val shaftMid = Pt((from.x + shaftEnd.x) / 2.0, (from.y + shaftEnd.y) / 2.0)
+        val backCm = a3.chair.widthCm / 2.0
+        val startAt = Pt(from.x - ux * backCm, from.y - uy * backCm)
+        val spanCm = kotlin.math.hypot(to.x - startAt.x, to.y - startAt.y)
+        val holder = Entity()
+        val arrow = slideArrowPlate(holder)
+        check(holder.removeChild(arrow))
+        // The drawn arrow runs from pixel 900 to pixel 150 of 1024, pointing left.
+        val plateCm = spanCm * 1024.0 / 750.0
+        val plateM = (plateCm * m).toFloat()
+        val plateH = plateM * 420f / 1024f
+        // Texture centre is pixel 512; the drawn arrow centre is pixel 525. Shift so the drawn ends land on startAt and to.
+        val shiftCm = (525.0 - 512.0) / 1024.0 * plateCm
+        val mid = Pt((startAt.x + to.x) / 2.0, (startAt.y + to.y) / 2.0)
+        val plateAt = Pt(mid.x - ux * shiftCm, mid.y - uy * shiftCm)
         val yaw = Math.toDegrees(kotlin.math.atan2(dx, -dy))
-        fun topBox(centre: Vector3, size: Vector3, yawDeg: Double) {
-            val part = ModelEntity(mesh, navy)
-            part.setName("make-room-slide-arrow")
-            part.editPose {
-                position = centre
-                scaleVector = size
-                eulerAngles = EulerAngles(0f, modelAngle(yawDeg), 0f)
-            }
-            placeLayer(content, part)
-            slidePieces.add(part)
+        arrow.editPose {
+            position = positionOf(plateAt, 168.0)
+            scaleVector = Vector3(plateM / 0.20f, plateH / 0.082f, 1f)
+            eulerAngles = EulerAngles(0f, modelAngle(yaw), 0f)
         }
-        topBox(positionOf(shaftMid, up), modelVector(5.0 * m, 4.0 * m, shaftLen * m), yaw)
-        val tip = Pt(to.x, to.y)
-        for (side in listOf(-1.0, 1.0)) {
-            val ang = Math.toRadians(side * 38.0)
-            val hx = -ux * kotlin.math.cos(ang) - uy * kotlin.math.sin(ang)
-            val hy = ux * kotlin.math.sin(ang) - uy * kotlin.math.cos(ang)
-            val barb = Pt(tip.x + hx * head / 2.0, tip.y + hy * head / 2.0)
-            topBox(positionOf(barb, up), modelVector(4.5 * m, 4.0 * m, head * m), Math.toDegrees(kotlin.math.atan2(hx, -hy)))
-        }
-        val tag = labelPlate(layer, "20 cm left", true, wide = true)
-        tag.editPose {
-            position = positionOf(Pt((from.x + to.x) / 2.0, (from.y + to.y) / 2.0), up + 28.0)
-            scaleVector = Vector3(0.72f, 0.72f, 0.72f)
-        }
+        placeLayer(content, arrow)
+        slidePieces.add(arrow)
+        android.util.Log.i("MakeRoomTap", "Slide arrow plate spanCm=" + spanCm + " plateCm=" + plateCm + " from=" + startAt + " to=" + to)
         // Move the A1 label up and left so it does not cover the landing chair.
         chairs["A1"]?.label?.editPose { position = Vector3((-70.0 * METRES_PER_CM).toFloat(), (190.0 * METRES_PER_CM).toFloat(), 0.03f) }
         // Lift A2 IN and A3 IN so they do not cover the landing chair.
@@ -1816,6 +1882,8 @@ private fun updateChairs(
     private fun updateBlockedBend(content: SpatialViewContent, scene: SceneSnapshot, guestWidthCm: Double, turnNeedCm: Double) {
         dropLayer(blockLayer)
         blockLayer = null
+        for (piece in bendPieces) dropLayer(piece)
+        bendPieces.clear()
         val leg = listOf(scene.check.toSeat, scene.check.backToDoor).firstOrNull { !it.found && it.blockedByTurn && it.pinch != null } ?: return
         val p = leg.pinch ?: return
         val layer = Entity()
@@ -1833,11 +1901,16 @@ private fun updateChairs(
         val need = if (leg.blockedByTurn) turnNeedCm else guestWidthCm
         // Same white disc and red X as frame 01, set on the bend just right of B3.
         val bendAt = Pt(p.x + 34.0, p.y - 6.0)
-        val bendX = pinchPlate(layer)
+        // Top-level textured disc, raised above the chairs and facing the camera, so the whole X shows.
+        val bendHolder = Entity()
+        val bendX = pinchPlate(bendHolder)
+        check(bendHolder.removeChild(bendX))
         bendX.editPose {
-            position = positionOf(bendAt, 108.0)
-            scaleVector = Vector3(1.25f, 1.25f, 1.25f)
+            position = positionOf(bendAt, 150.0)
+            scaleVector = Vector3(1.7f, 1.7f, 1.7f)
         }
+        placeLayer(content, bendX)
+        bendPieces.add(bendX)
         val tag = widePlate(layer, "B3 bend blocked", "", true)
         // y grows away from the entrance, toward the back of the view. Put the label in front of the bend.
         val at = Pt(p.x + 225.0, p.y - 70.0)
