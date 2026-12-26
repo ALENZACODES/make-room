@@ -371,7 +371,7 @@ private fun ModelWindow() {
                         } else if (state.showPlan && allOpen) {
                             moves.toString() + " chairs moved · Minimum solution"
                         } else {
-                            moves.toString() + " chair moves needed. No smaller set opens all four."
+                            moves.toString() + " moves needed. No smaller set opens all 4 moments."
                         }
                 if (!state.solving && best != null && statusLine.isNotEmpty()) {
                     BasicText(
@@ -492,8 +492,7 @@ private fun ModelWindow() {
                 if (state.whyOpen) {
                     // One short line, so the panel stays low enough that the back chair labels stay in view.
                     val names = state.recommendedTucks().joinToString(", ")
-                    val last = if (state.a3SlideCm != 0.0) "Slide A3 left 20 cm: 11 cm spare." else "The turn is 13.5 cm short. Slide A3 left 20 cm."
-                    val why = "3 chairs needed. " + last
+                    val why = if (state.a3SlideCm != 0.0) "No pair opens all 4 moments. With A2 and A3 tucked, B3 still blocks the bend. A3 moved 20 cm left · 11 cm spare." else "No pair opens all 4 moments. B3 must also be tucked. Door turn 13.5 cm short · Slide A3 left 20 cm."
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1756,14 +1755,20 @@ private fun updateChairs(
                 yaw = Math.toDegrees(kotlin.math.atan2(b.y - a.y, b.x - a.x)),
             )
         }
-        // Pale fill, then a thick navy outline, both raised above the floor marks.
-        box(
-            parent = layer,
-            paint = solid("#AEBBD6"),
-            centre = positionOf(to, 6.0),
-            size = modelVector(a3.chair.widthCm * grow * m, 1.2 * m, a3.chair.depthCm * grow * m),
-            yaw = a3.chair.facingDeg,
-        )
+        // Pale opaque copy of A3 at the post-slide spot, shifted from its current boxes.
+        val ghostPaint = solid("#D5DFEE")
+        val dxCm = to.x - from.x
+        val dyCm = to.y - from.y
+        for (b in scene.boxes(room, scale = MODEL_SCALE)) {
+            if (b.id != "A3" && !b.id.startsWith("A3-")) continue
+            box(
+                parent = layer,
+                paint = ghostPaint,
+                centre = modelVector(b.cx + dxCm * m, b.cy + 1.5 * m, b.cz - dyCm * m),
+                size = modelVector(b.sx, b.sy, b.sz),
+                yaw = b.rotationDeg,
+            )
+        }
         val outline = listOf(
             corner(-hw, -hd) to corner(hw, -hd),
             corner(hw, -hd) to corner(hw, hd),
@@ -1782,9 +1787,15 @@ private fun updateChairs(
         }
         // Short connector with arrowhead, one textured plate on the door-turn label path.
         val conn = connectorPlate(layer)
+        // Point left, from A3's current centre toward the destination centre.
+        val mid = Pt((from.x + to.x) / 2.0, (from.y + to.y) / 2.0)
+        val spanCm = kotlin.math.hypot(to.x - from.x, to.y - from.y)
+        val plateCm = 0.07 / m
+        val along = (spanCm / plateCm).toFloat()
         conn.editPose {
-            position = positionOf(Pt(to.x - hw - 10.0, to.y + 6.0), 84.0)
-            scaleVector = Vector3(1f, 1f, 1f)
+            position = positionOf(mid, 96.0)
+            eulerAngles = EulerAngles(0f, modelAngle(Math.toDegrees(kotlin.math.atan2(-(to.y - from.y), to.x - from.x))), 0f)
+            scaleVector = Vector3(along, 1f, 1f)
         }
         // Move the A1 label up and left so it does not cover the landing chair.
         chairs["A1"]?.label?.editPose { position = Vector3((-70.0 * METRES_PER_CM).toFloat(), (190.0 * METRES_PER_CM).toFloat(), 0.03f) }
