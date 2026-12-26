@@ -408,12 +408,8 @@ internal fun SceneSnapshot.modelMarks(
     }
 
     // Use exactly the same failed-leg selection as the canvas.
-    blockedLeg()?.pinch?.let { centre ->
-        addPinchRing(
-            pieces,
-            centre,
-        )
-    }
+    // The pinch is marked once, by the camera-facing plate in the model window.
+
 
     return pieces
 }

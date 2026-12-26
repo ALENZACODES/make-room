@@ -338,7 +338,7 @@ private fun ModelWindow() {
                     ),
                 )
                 val routeLine = if (tucksDone) "Route open across all 4 moments" else if (issue?.blockedByTurn == true) "" else verdict.route
-                if (routeLine.isNotEmpty()) BasicText(
+                if (routeLine.isNotEmpty() && !state.whyOpen) BasicText(
                     text = routeLine,
                     style = TextStyle(
                         color = if (scene.check.ok) Palette.navy else Palette.red,
@@ -346,7 +346,7 @@ private fun ModelWindow() {
                         fontWeight = FontWeight.Bold,
                     ),
                 )
-                BasicText(
+                if (!state.whyOpen) BasicText(
                     text = dev.johnk.makeroom.core.Moment.entries.joinToString("   ") { m ->
                         m.label + if (state.sceneFor(m).check.ok) " ✓" else " ✗"
                     },
@@ -379,7 +379,7 @@ private fun ModelWindow() {
                         } else {
                             moves.toString() + " tucks open the route across all 4 moments. No pair works."
                         }
-                if (!state.solving && best != null && statusLine.isNotEmpty()) {
+                if (!state.solving && best != null && statusLine.isNotEmpty() && !state.whyOpen) {
                     BasicText(
                         text = statusLine,
                         style = TextStyle(color = Palette.navy, fontSize = 61.sp, fontWeight = FontWeight.Bold),
@@ -724,16 +724,20 @@ private fun pinchPlate(parent: Entity): Entity {
     // White disc with a red X, so the pinch reads on top of the red route and the chair labels.
     val bmp = android.graphics.Bitmap.createBitmap(256, 256, android.graphics.Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(bmp)
-    canvas.drawColor(android.graphics.Color.WHITE)
+    canvas.drawColor(android.graphics.Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
+    val disc = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    disc.color = android.graphics.Color.WHITE
+    disc.style = android.graphics.Paint.Style.FILL
+    canvas.drawCircle(128f, 128f, 120f, disc)
     val red = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     red.color = android.graphics.Color.rgb(153, 0, 0)
     red.style = android.graphics.Paint.Style.STROKE
-    red.strokeWidth = 22f
-    canvas.drawCircle(128f, 128f, 112f, red)
+    red.strokeWidth = 16f
+    canvas.drawCircle(128f, 128f, 108f, red)
     red.strokeWidth = 34f
     canvas.drawLine(62f, 62f, 194f, 194f, red)
     canvas.drawLine(194f, 62f, 62f, 194f, red)
-    val mat = UnlitMaterial.create(BlendingMode.OPAQUE)
+    val mat = UnlitMaterial.create(BlendingMode.TRANSPARENT)
     mat.setBaseColor(Color4.fromSRGBHex("#FFFFFF"))
     mat.setBaseColorTexture(TextureResource.create(bmp))
     val plate = ModelEntity(MeshResource.createPlane(0.055f, 0.055f, 0.002f), mat)
@@ -926,7 +930,7 @@ private fun placeChairLabel(label: Entity?, id: String) {
 }
 
 private fun labelPlate(parent: Entity, text: String, tucked: Boolean, wide: Boolean = false): Entity {
-    val bmpW = if (wide) 236 else 128
+    val bmpW = if (wide) 236 else 78
     val bmp = android.graphics.Bitmap.createBitmap(bmpW, 64, android.graphics.Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(bmp)
     val navy = android.graphics.Color.rgb(1, 31, 91)
@@ -949,7 +953,7 @@ private fun labelPlate(parent: Entity, text: String, tucked: Boolean, wide: Bool
     val mat = UnlitMaterial.create(BlendingMode.OPAQUE)
     mat.setBaseColor(Color4.fromSRGBHex("#FFFFFF"))
     mat.setBaseColorTexture(TextureResource.create(bmp))
-    val plate = ModelEntity(MeshResource.createPlane(if (wide) 0.20f else 0.11f, 0.055f, 0.004f), mat)
+    val plate = ModelEntity(MeshResource.createPlane(if (wide) 0.20f else 0.067f, 0.055f, 0.004f), mat)
     plate.setName("make-room-label")
     plate.editPose {
         position = Vector3(0f, (H.BACK_TOP_CM * METRES_PER_CM * 1.05).toFloat(), 0.03f)
@@ -1427,6 +1431,9 @@ private fun updateChairs(
 
             if (node.parent in shown) {
                 tiltIntoView(node.parent)
+                // The fit pass skips a chair while it slides, so apply the same fit now.
+                // Otherwise the moved chair stays at scale 1 and loses the view fit.
+                applyModelFit(node.parent)
             }
             if (slideFrom != null && node.parent in shown) {
                 animateSlide(node.parent, slideFrom)
@@ -1767,8 +1774,8 @@ private fun updateChairs(
             val d = kotlin.math.hypot(path[i].x - pinch.x, path[i].y - pinch.y)
             if (d < bestD) { bestD = d; best = i }
         }
-        val lo = maxOf(0, best - 3)
-        val hi = minOf(path.lastIndex, best + 3)
+        val lo = 0
+        val hi = 0
         for (i in lo until hi) {
             val a = path[i]
             val b = path[i + 1]
@@ -1783,11 +1790,12 @@ private fun updateChairs(
                 yaw = Math.toDegrees(kotlin.math.atan2(b.y - a.y, b.x - a.x)),
             )
         }
-        // Textured plate, same path as the door-turn label, so the X stays visible over the labels.
+        // One camera-facing plate: a white disc with a red ring and X.
+        // The floor ring is left out, so the two marks cannot overlap.
         val xMark = pinchPlate(layer)
         xMark.editPose {
-            position = positionOf(pinch, 8.0)
-            scaleVector = Vector3(0.7f, 0.7f, 0.7f)
+            position = positionOf(pinch, 14.0)
+            scaleVector = Vector3(0.62f, 0.62f, 0.62f)
         }
         pinchLayer = layer
         placeLayer(content, layer)
@@ -1826,7 +1834,7 @@ private fun updateChairs(
 
         val layer = Entity()
         val m = METRES_PER_CM
-        val navy = solid("#011F5B")
+        val navy = solid("#8FA0BC")
         // Second chair entity, same boxes as the real A3, at the post-slide spot.
         val ghost = Entity()
         ghost.setName("make-room-ghost-a3")
@@ -1840,6 +1848,8 @@ private fun updateChairs(
         if (seat != null) {
             val origin = positionOf(to, 0.0)
             for (b in parts) {
+                // Outline only, so the destination does not cover the real A3 plate.
+                continue
                 val part = ModelEntity(mesh, ghostPaint)
                 part.setName("make-room-ghost-a3")
                 part.editPose {
@@ -1856,7 +1866,7 @@ private fun updateChairs(
             }
             android.util.Log.i("MakeRoomTap", "Ghost parts added top-level=" + parts.size + " origin=" + origin)
             // Navy edge pieces around the seat and the backrest, so the pale copy reads as a chair.
-            val edge = 3.6 * m
+            val edge = 1.8 * m
             fun edgeBox(cx: Double, cy: Double, cz: Double, sx: Double, sy: Double, sz: Double, yawDeg: Double) {
                 val part = ModelEntity(mesh, navy)
                 part.setName("make-room-ghost-a3")
@@ -1897,10 +1907,10 @@ private fun updateChairs(
         check(tagHolder.removeChild(tag))
         val mid = Pt((from.x + to.x) / 2.0, (from.y + to.y) / 2.0)
         // Above the backrest tops, over the gap between A3 and the ghost, so the plate clears the chair name plates.
-        val tagAt = Pt(mid.x - 10.0, mid.y - 20.0)
+        val tagAt = Pt(mid.x - 185.0, mid.y - 20.0)
         tag.editPose {
-            position = positionOf(tagAt, 112.0)
-            scaleVector = Vector3(0.86f, 1f, 1f)
+            position = positionOf(tagAt, 150.0)
+            scaleVector = Vector3(0.56f, 1f, 1f)
             eulerAngles = EulerAngles(0f, 0f, 0f)
         }
         placeLayer(content, tag)
@@ -2145,6 +2155,15 @@ fun show(
      * Turns one top-level piece by the tabletop pitch around the
      * room centre, so the model is seen from above and in front.
      */
+    private fun applyModelFit(piece: Entity) {
+        val pose = piece.components.get(TransformComponent::class.java) ?: return
+        val fit = MODEL_FIT
+        pose.position = Vector3(pose.position.x * fit, pose.position.y * fit + MODEL_LIFT, pose.position.z * fit)
+        val baseScale = baseScales.getOrPut(piece) { pose.scaleVector }
+        pose.scaleVector = Vector3(baseScale.x * fit, baseScale.y * fit, baseScale.z * fit)
+        piece.components.set(pose)
+    }
+
     private fun tiltIntoView(piece: Entity) {
         if (piece in tilted) return
         val pose: TransformComponent = piece.components.get(TransformComponent::class.java)
