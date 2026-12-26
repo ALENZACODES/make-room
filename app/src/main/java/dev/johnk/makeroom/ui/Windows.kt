@@ -1818,12 +1818,12 @@ private fun updateChairs(
         val bendAt = Pt(p.x + 34.0, p.y - 6.0)
         val bendX = pinchPlate(layer)
         bendX.editPose {
-            position = positionOf(bendAt, 190.0)
+            position = positionOf(bendAt, 48.0)
             scaleVector = Vector3(1.25f, 1.25f, 1.25f)
         }
         val tag = widePlate(layer, "B3 bend blocked", "", true)
         // y grows away from the entrance, toward the back of the view. Put the label in front of the bend.
-        val at = Pt(p.x + 230.0, p.y - 20.0)
+        val at = Pt(p.x + 150.0, p.y - 70.0)
         tag.editPose {
             position = positionOf(at, 80.0)
             scaleVector = Vector3(0.85f, 0.85f, 0.85f)
