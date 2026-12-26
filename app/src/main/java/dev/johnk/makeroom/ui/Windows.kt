@@ -1624,7 +1624,7 @@ private fun updateChairs(
         // far enough left that its right edge clears the outer ring.
         val plateHalfCm = 0.17 / METRES_PER_CM
         // While Why is open the model is smaller and the left edge clips this plate, so move it inward.
-        val plateAt = Pt(door.x + outerR + plateHalfCm + 28.0, door.y - 62.0)
+        val plateAt = Pt(door.x + outerR + plateHalfCm + 70.0, door.y - 28.0)
         tag.editPose {
             position = positionOf(plateAt, 70.0)
             scaleVector = Vector3(1f, 1f, 1f)
@@ -1818,12 +1818,12 @@ private fun updateChairs(
         val bendAt = Pt(p.x + 34.0, p.y - 6.0)
         val bendX = pinchPlate(layer)
         bendX.editPose {
-            position = positionOf(bendAt, 48.0)
+            position = positionOf(bendAt, 190.0)
             scaleVector = Vector3(1.25f, 1.25f, 1.25f)
         }
         val tag = widePlate(layer, "B3 bend blocked", "", true)
         // y grows away from the entrance, toward the back of the view. Put the label in front of the bend.
-        val at = Pt(p.x + 150.0, p.y - 70.0)
+        val at = Pt(p.x + 230.0, p.y - 20.0)
         tag.editPose {
             position = positionOf(at, 80.0)
             scaleVector = Vector3(0.85f, 0.85f, 0.85f)
