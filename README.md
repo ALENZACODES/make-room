@@ -11,6 +11,24 @@ Make Room is a spatial app for PICO headsets. It looks at one dinner and asks a 
 
 Same table. Same seat. Nobody has to get up.
 
+## Reading the model
+
+Each chair carries its name, such as A1 or B3, on a small plate fixed to the front of its own backrest. The plate moves with the chair, so it cannot drift over another label. A navy plate with white text means the chair is kept tucked in. A white plate with navy text means the chair is pulled out. Each plate is narrower than its backrest, so neighbouring plates keep a visible gap between them.
+
+A chair keeps the same size and the same plate size in every state: as it is, tucked in, after Undo, in the slide preview and after the slide. A unit test checks that the A3 boxes keep the same dimensions through these states.
+
+When the route is blocked, one circled red X sits on the floor at the tightest point of the route. There are no other red marks on the chairs.
+
+Before a chair slide is applied, the preview shows where the chair would go as a pale outline of the chair, with a narrow arrow marked 20 cm. The outline does not cover the real chair or its plate, and the arrow sits clear of the chair plates.
+
+![Seat B2 mid-meal, route blocked, with the circled X at the tight spot](docs/blocked-route.png)
+
+![Seat B2 with the plan applied and A2, A3 and B3 kept tucked in](docs/plan-applied.png)
+
+![Slide preview with the outlined destination and the 20 cm arrow](docs/slide-preview.png)
+
+When the Why panel is open, the panel leaves out the status lines that repeat what Why already says, so the explanation is shown in full.
+
 ## Windows
 
 The app opens the Room, with a three-step introduction on first launch. The controls sit in rows above the room, and the room stays in the centre. The Timeline and the Move Sheet open as a column beside the room, so the room stays visible while they are open. The Legend button opens the legend over a corner of the room.
