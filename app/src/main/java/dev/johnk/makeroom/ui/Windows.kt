@@ -501,8 +501,8 @@ private fun ModelWindow() {
                             .padding(horizontal = 12.dp, vertical = 2.dp)
                             .padding(bottom = 16.dp),
                     ) {
-                        BasicText(text = "Why three chairs?", style = TextStyle(color = Palette.navy, fontSize = 46.sp, fontWeight = FontWeight.Bold, lineHeight = 50.sp))
-                        BasicText(text = why, style = TextStyle(color = Palette.navy, fontSize = 46.sp, fontWeight = FontWeight.Bold, lineHeight = 50.sp))
+                        BasicText(text = "Why three chairs?", style = TextStyle(color = Palette.navy, fontSize = 40.sp, fontWeight = FontWeight.Bold, lineHeight = 44.sp))
+                        BasicText(text = why, style = TextStyle(color = Palette.navy, fontSize = 40.sp, fontWeight = FontWeight.Bold, lineHeight = 44.sp))
                     }
                 }
             }
@@ -1794,8 +1794,7 @@ private fun updateChairs(
         val along = (spanCm / plateCm).toFloat()
         conn.editPose {
             position = positionOf(mid, 96.0)
-            eulerAngles = EulerAngles(0f, modelAngle(Math.toDegrees(kotlin.math.atan2(-(to.y - from.y), to.x - from.x))), 0f)
-            scaleVector = Vector3(along, 1f, 1f)
+            scaleVector = Vector3(-along, 1f, 1f)
         }
         // Move the A1 label up and left so it does not cover the landing chair.
         chairs["A1"]?.label?.editPose { position = Vector3((-70.0 * METRES_PER_CM).toFloat(), (190.0 * METRES_PER_CM).toFloat(), 0.03f) }
