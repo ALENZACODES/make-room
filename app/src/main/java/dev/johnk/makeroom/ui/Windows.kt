@@ -911,13 +911,37 @@ private fun arrowLabel(parent: Entity, text: String): Entity {
     return plate
 }
 
+
+/** Small name plate fixed flush to the camera-facing face of this chair's backrest. */
+private fun placeChairLabel(label: Entity?, id: String) {
+    val plate = label ?: return
+    val m = METRES_PER_CM
+    // A backs face the camera, so the visible face is the outer face. B backs face away, so the visible face is the side toward the table.
+    val zCm = if (id.startsWith("A")) 25.4 else -19.6
+    plate.editPose {
+        position = Vector3(0f, (67.5 * m).toFloat(), (zCm * m).toFloat())
+        eulerAngles = EulerAngles(0f, 0f, 0f)
+        scaleVector = Vector3(0.72f, 0.72f, 1f)
+    }
+}
+
 private fun labelPlate(parent: Entity, text: String, tucked: Boolean, wide: Boolean = false): Entity {
     val bmpW = if (wide) 236 else 128
     val bmp = android.graphics.Bitmap.createBitmap(bmpW, 64, android.graphics.Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(bmp)
-    canvas.drawColor(android.graphics.Color.rgb(1, 31, 91))
+    val navy = android.graphics.Color.rgb(1, 31, 91)
+    if (tucked) {
+        canvas.drawColor(navy)
+    } else {
+        canvas.drawColor(android.graphics.Color.WHITE)
+        val edge = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        edge.color = navy
+        edge.style = android.graphics.Paint.Style.STROKE
+        edge.strokeWidth = 6f
+        canvas.drawRect(3f, 3f, bmpW - 3f, 61f, edge)
+    }
     val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-    paint.color = android.graphics.Color.WHITE
+    paint.color = if (tucked) android.graphics.Color.WHITE else navy
     paint.textSize = 44f
     paint.isFakeBoldText = true
     paint.textAlign = android.graphics.Paint.Align.CENTER
@@ -1164,6 +1188,7 @@ private fun addClosePad(
             val node = ChairNode(group, finish)
             chairs[id] = node
             node.label = labelPlate(group, id, false)
+            placeChairLabel(node.label, id)
             targets[group] = id
 
             val partIds = listOf(
@@ -1424,14 +1449,14 @@ private fun updateChairs(
             node.tint = tint
         }
 
-        val slidHere = id == "A3" && placement.keptTucked && placement.shiftCm != 0.0
-        val labelText = if (slidHere) "A3 ←20" else if (placement.keptTucked) id + " IN" else id
+        val labelText = id + if (placement.keptTucked) "|t" else "|o"
         if (node.labelText != labelText) {
             node.label?.let { oldLabel ->
                 node.parent.removeChild(oldLabel)
                 oldLabel.destroy(false)
             }
-            node.label = labelPlate(node.parent, labelText, placement.keptTucked, wide = slidHere)
+            node.label = labelPlate(node.parent, id, placement.keptTucked)
+            placeChairLabel(node.label, id)
             node.labelText = labelText
         }
 
@@ -1628,22 +1653,7 @@ private fun updateChairs(
         // Lift labels clear of the chair backs. Spread A2 and A3 apart so their plates do not touch,
         // including after A3 slides along the table.
         for ((id, node) in chairs) {
-            val slid = scene.chairs.firstOrNull { it.chair.id == "A3" }?.shiftCm ?: 0.0
-            val dx = when (id) {
-                "A3" -> if (slid != 0.0) 36.0 else 18.0
-                else -> 0.0
-            }
-            val lift = when {
-                id == "A2" -> 124.0
-                id == "A3" && slid != 0.0 -> 132.0
-                else -> 108.0
-            }
-            node.label?.editPose {
-                position = Vector3((dx * METRES_PER_CM).toFloat(), (lift * METRES_PER_CM).toFloat(), 0.03f)
-                val tucked = scene.chairs.firstOrNull { it.chair.id == id }?.keptTucked == true
-                val s = if (tucked) 1f else 0.85f
-                scaleVector = Vector3(s, s, 1f)
-            }
+            placeChairLabel(node.label, id)
         }
         previewLayer = layer
         placeLayer(content, layer)
@@ -1776,12 +1786,8 @@ private fun updateChairs(
         // Textured plate, same path as the door-turn label, so the X stays visible over the labels.
         val xMark = pinchPlate(layer)
         xMark.editPose {
-            position = positionOf(Pt(pinch.x, pinch.y - 46.0), 118.0)
-            scaleVector = Vector3(0.82f, 0.82f, 0.82f)
-        }
-        // Move A2 off the X and off B3 so all three stay readable.
-        chairs["A2"]?.label?.editPose {
-            position = Vector3((10.0 * METRES_PER_CM).toFloat(), (236.0 * METRES_PER_CM).toFloat(), 0.03f)
+            position = positionOf(pinch, 8.0)
+            scaleVector = Vector3(0.7f, 0.7f, 0.7f)
         }
         pinchLayer = layer
         placeLayer(content, layer)
@@ -1797,8 +1803,6 @@ private fun updateChairs(
         slidePieces.clear()
         dropLayer(slideLayer)
         slideLayer = null
-        chairs["A3"]?.label?.editPose { scaleVector = Vector3(1f, 1f, 1f) }
-        chairs["A2"]?.label?.editPose { scaleVector = Vector3(1f, 1f, 1f) }
         if (fadedLegs) {
             val solidLeg = UnlitMaterial.create(BlendingMode.OPAQUE).apply {
                 setBaseColor(Color4.fromSRGBHex("#7D8A9A"))
@@ -1892,21 +1896,16 @@ private fun updateChairs(
         val tag = cmPlate(tagHolder)
         check(tagHolder.removeChild(tag))
         val mid = Pt((from.x + to.x) / 2.0, (from.y + to.y) / 2.0)
-        // Backrest-top height, over the gap between A3 and the ghost, under the A3 IN label.
-        val tagAt = Pt(mid.x - 10.0, mid.y - 55.0)
+        // Above the backrest tops, over the gap between A3 and the ghost, so the plate clears the chair name plates.
+        val tagAt = Pt(mid.x - 10.0, mid.y - 20.0)
         tag.editPose {
-            position = positionOf(tagAt, 70.0)
+            position = positionOf(tagAt, 112.0)
             scaleVector = Vector3(0.86f, 1f, 1f)
             eulerAngles = EulerAngles(0f, 0f, 0f)
         }
         placeLayer(content, tag)
         slidePieces.add(tag)
         android.util.Log.i("MakeRoomTap", "Slide arrow floor from=" + from + " to=" + to)
-        // Move the A1 label up and left so it does not cover the landing chair.
-        chairs["A1"]?.label?.editPose { position = Vector3((-70.0 * METRES_PER_CM).toFloat(), (190.0 * METRES_PER_CM).toFloat(), 0.03f) }
-        // Lift A2 IN and A3 IN so they do not cover the landing chair.
-        chairs["A2"]?.label?.editPose { position = Vector3((-30.0 * METRES_PER_CM).toFloat(), (250.0 * METRES_PER_CM).toFloat(), 0.03f) }
-        chairs["B2"]?.label?.editPose { position = Vector3((-36.0 * METRES_PER_CM).toFloat(), (118.0 * METRES_PER_CM).toFloat(), 0.03f) }
         slideLayer = layer
         placeLayer(content, layer)
     }
@@ -2026,10 +2025,8 @@ fun show(
         guestWidthCm = guestWidthCm,
     )
 
-        if (!preview) {
-            for ((_, node) in chairs) {
-                node.label?.editPose { position = Vector3(0f, (H.BACK_TOP_CM * METRES_PER_CM * 1.05).toFloat(), 0.03f) }
-            }
+        for ((id, node) in chairs) {
+            placeChairLabel(node.label, id)
         }
     updatePreview(content, scene, preview, previewCentres)
     run {
@@ -2060,12 +2057,12 @@ fun show(
                 id.startsWith("B") -> 70.0
                 else -> 108.0
             }
-            node.label?.editPose { position = Vector3((dx * METRES_PER_CM).toFloat(), (lift * METRES_PER_CM).toFloat(), 0.03f) }
+            placeChairLabel(node.label, id)
             if (id == "B3") {
                 b3Leader?.let { leader -> runCatching { node.parent.removeChild(leader); leader.destroy(false) } }
                 b3Leader = null
                 val tuckedB3 = scene.chairs.firstOrNull { it.chair.id == "B3" }?.keptTucked == true
-                if (tuckedB3 && dx != 0.0) {
+                if (false && tuckedB3 && dx != 0.0) {
                     // Short leader from the top of B3's back to the B3 IN plate above and right of B2.
                     val m = METRES_PER_CM
                     val x0 = 0.0
