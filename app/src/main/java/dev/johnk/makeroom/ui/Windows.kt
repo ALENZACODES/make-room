@@ -371,7 +371,7 @@ private fun ModelWindow() {
                         } else if (state.showPlan && allOpen) {
                             moves.toString() + " chairs moved · Minimum solution"
                         } else {
-                            moves.toString() + " moves needed. No smaller set opens all 4 moments."
+                            moves.toString() + " tucks open the route across all 4 moments. No pair works."
                         }
                 if (!state.solving && best != null && statusLine.isNotEmpty()) {
                     BasicText(
@@ -492,7 +492,7 @@ private fun ModelWindow() {
                 if (state.whyOpen) {
                     // One short line, so the panel stays low enough that the back chair labels stay in view.
                     val names = state.recommendedTucks().joinToString(", ")
-                    val why = if (state.a3SlideCm != 0.0) "No pair opens all 4 moments. With A2 and A3 tucked, B3 still blocks the bend. A3 moved 20 cm left · 11 cm spare." else "No pair opens all 4 moments. B3 must also be tucked. Door turn 13.5 cm short · Slide A3 left 20 cm."
+                    val why = if (state.a3SlideCm != 0.0) "No pair opens all 4 moments. With A2 and A3 tucked, B3 still blocks the bend. A3 moved 20 cm left · 11 cm spare." else "No pair opens all 4 moments. All 3 chairs are tucked. Slide A3 left 20 cm to clear the door turn."
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1734,67 +1734,71 @@ private fun updateChairs(
         val to = Pt(from.x + side.x * 20.0, from.y + side.y * 20.0)
 
         val layer = Entity()
-        // Flat navy outline on the floor at A3's landing spot, 20 cm to its left.
-        val navy = solid("#011F5B")
         val m = METRES_PER_CM
-        val grow = 1.6
-        val hw = a3.chair.widthCm * grow / 2.0
-        val hd = a3.chair.depthCm * grow / 2.0
-        val face = Math.toRadians(a3.chair.facingDeg)
-        val sideV = Pt(kotlin.math.cos(face), kotlin.math.sin(face))
-        val awayV = Pt(-kotlin.math.sin(face), kotlin.math.cos(face))
-        fun corner(sx: Double, sy: Double) = Pt(to.x + sideV.x * sx + awayV.x * sy, to.y + sideV.y * sx + awayV.y * sy)
-        fun edge(a: Pt, b: Pt, up: Double, thick: Double) {
-            val len = kotlin.math.hypot(b.x - a.x, b.y - a.y)
-            if (len < 0.5) return
+        val navy = solid("#011F5B")
+        // Second chair entity, same boxes as the real A3, at the post-slide spot.
+        val ghost = Entity()
+        ghost.setName("make-room-ghost-a3")
+        val ghostPaint = solid("#AEBBD6")
+        val parts = scene.boxes(room, scale = MODEL_SCALE).filter { it.id == "A3" || it.id.startsWith("A3-") }
+        val seat = parts.firstOrNull { it.id == "A3" }
+        android.util.Log.i("MakeRoomTap", "Ghost parts=" + parts.size + " from=" + from + " to=" + to + " seat=" + seat)
+        if (seat != null) {
+            for (b in parts) {
+                box(
+                    parent = ghost,
+                    paint = ghostPaint,
+                    centre = modelVector(b.cx - seat.cx, b.cy, b.cz - seat.cz),
+                    size = modelVector(b.sx, b.sy, b.sz),
+                    yaw = b.rotationDeg,
+                )
+            }
+            ghost.editPose {
+                position = positionOf(to, 0.0)
+                scaleVector = Vector3(1f, 1f, 1f)
+            }
+            placeLayer(content, ghost)
+            slidePieces.add(ghost)
+            val pose = ghost.components.get(TransformComponent::class.java)
+            android.util.Log.i("MakeRoomTap", "Ghost placed pos=" + pose?.position + " children=" + parts.size)
+        }
+        // One continuous arrow above both seats, from A3 to the ghost.
+        val up = 118.0
+        val dx = to.x - from.x
+        val dy = to.y - from.y
+        val len = kotlin.math.hypot(dx, dy)
+        val ux = dx / len
+        val uy = dy / len
+        val head = 16.0
+        val shaftEnd = Pt(to.x - ux * head * 0.55, to.y - uy * head * 0.55)
+        val shaftLen = kotlin.math.hypot(shaftEnd.x - from.x, shaftEnd.y - from.y)
+        val shaftMid = Pt((from.x + shaftEnd.x) / 2.0, (from.y + shaftEnd.y) / 2.0)
+        val yaw = Math.toDegrees(kotlin.math.atan2(dx, -dy))
+        box(
+            parent = layer,
+            paint = navy,
+            centre = positionOf(shaftMid, up),
+            size = modelVector(5.0 * m, 4.0 * m, shaftLen * m),
+            yaw = yaw,
+        )
+        val tip = Pt(to.x, to.y)
+        for (side in listOf(-1.0, 1.0)) {
+            val ang = Math.toRadians(side * 38.0)
+            val hx = -ux * kotlin.math.cos(ang) - uy * kotlin.math.sin(ang)
+            val hy = ux * kotlin.math.sin(ang) - uy * kotlin.math.cos(ang)
+            val barb = Pt(tip.x + hx * head / 2.0, tip.y + hy * head / 2.0)
             box(
                 parent = layer,
                 paint = navy,
-                centre = positionOf(Pt((a.x + b.x) / 2.0, (a.y + b.y) / 2.0), up),
-                size = modelVector(len * m, 1.6 * m, thick * m),
-                yaw = Math.toDegrees(kotlin.math.atan2(b.y - a.y, b.x - a.x)),
+                centre = positionOf(barb, up),
+                size = modelVector(4.5 * m, 4.0 * m, head * m),
+                yaw = Math.toDegrees(kotlin.math.atan2(hx, -hy)),
             )
         }
-        // Pale opaque copy of A3 at the post-slide spot, shifted from its current boxes.
-        val ghostPaint = solid("#D5DFEE")
-        val dxCm = to.x - from.x
-        val dyCm = to.y - from.y
-        for (b in scene.boxes(room, scale = MODEL_SCALE)) {
-            if (b.id != "A3" && !b.id.startsWith("A3-")) continue
-            box(
-                parent = layer,
-                paint = ghostPaint,
-                centre = modelVector(b.cx + dxCm * m, b.cy + 1.5 * m, b.cz - dyCm * m),
-                size = modelVector(b.sx, b.sy, b.sz),
-                yaw = b.rotationDeg,
-            )
-        }
-        val outline = listOf(
-            corner(-hw, -hd) to corner(hw, -hd),
-            corner(hw, -hd) to corner(hw, hd),
-            corner(hw, hd) to corner(-hw, hd),
-            corner(-hw, hd) to corner(-hw, -hd),
-        )
-        for ((a, b) in outline) edge(a, b, 8.0, 6.0)
-        // Backrest bar just outside the back edge, so the outline reads as a chair.
-        edge(corner(-hw, hd + 6.0), corner(hw, hd + 6.0), 8.0, 7.0)
-        // Callout right beside the footprint, on its left.
-        val call = widePlate(layer, "A3 here", "\u2190 20 cm left", false)
-        val callAt = Pt(to.x - hw - 118.0, to.y + 6.0)
-        call.editPose {
-            position = positionOf(callAt, 80.0)
-            scaleVector = Vector3(0.62f, 0.62f, 0.62f)
-        }
-        // Short connector with arrowhead, one textured plate on the door-turn label path.
-        val conn = connectorPlate(layer)
-        // Point left, from A3's current centre toward the destination centre.
-        val mid = Pt((from.x + to.x) / 2.0, (from.y + to.y) / 2.0)
-        val spanCm = kotlin.math.hypot(to.x - from.x, to.y - from.y)
-        val plateCm = 0.07 / m
-        val along = (spanCm / plateCm).toFloat()
-        conn.editPose {
-            position = positionOf(mid, 96.0)
-            scaleVector = Vector3(-along, 1f, 1f)
+        val tag = labelPlate(layer, "20 cm left", true, wide = true)
+        tag.editPose {
+            position = positionOf(Pt((from.x + to.x) / 2.0, (from.y + to.y) / 2.0), up + 28.0)
+            scaleVector = Vector3(0.72f, 0.72f, 0.72f)
         }
         // Move the A1 label up and left so it does not cover the landing chair.
         chairs["A1"]?.label?.editPose { position = Vector3((-70.0 * METRES_PER_CM).toFloat(), (190.0 * METRES_PER_CM).toFloat(), 0.03f) }
@@ -1829,7 +1833,7 @@ private fun updateChairs(
         val bendAt = Pt(p.x + 34.0, p.y - 6.0)
         val bendX = pinchPlate(layer)
         bendX.editPose {
-            position = positionOf(bendAt, 48.0)
+            position = positionOf(bendAt, 150.0)
             scaleVector = Vector3(1.25f, 1.25f, 1.25f)
         }
         val tag = widePlate(layer, "B3 bend blocked", "", true)
