@@ -1743,24 +1743,27 @@ private fun updateChairs(
         val parts = scene.boxes(room, scale = MODEL_SCALE).filter { it.id == "A3" || it.id.startsWith("A3-") }
         val seat = parts.firstOrNull { it.id == "A3" }
         android.util.Log.i("MakeRoomTap", "Ghost parts=" + parts.size + " from=" + from + " to=" + to + " seat=" + seat)
+        // An empty parent added straight to the view does not draw its children
+        // on this emulator. Each chair part is a top-level piece, so add the
+        // copy the same way: one ModelEntity per part, placed at the landing spot.
         if (seat != null) {
+            val origin = positionOf(to, 0.0)
             for (b in parts) {
-                box(
-                    parent = ghost,
-                    paint = ghostPaint,
-                    centre = modelVector(b.cx - seat.cx, b.cy, b.cz - seat.cz),
-                    size = modelVector(b.sx, b.sy, b.sz),
-                    yaw = b.rotationDeg,
-                )
+                val part = ModelEntity(mesh, ghostPaint)
+                part.setName("make-room-ghost-a3")
+                part.editPose {
+                    position = Vector3(
+                        origin.x + (b.cx - seat.cx).toFloat(),
+                        origin.y + b.cy.toFloat(),
+                        origin.z + (b.cz - seat.cz).toFloat(),
+                    )
+                    scaleVector = modelVector(b.sx, b.sy, b.sz)
+                    eulerAngles = EulerAngles(0f, modelAngle(b.rotationDeg), 0f)
+                }
+                placeLayer(content, part)
+                slidePieces.add(part)
             }
-            ghost.editPose {
-                position = positionOf(to, 0.0)
-                scaleVector = Vector3(1f, 1f, 1f)
-            }
-            placeLayer(content, ghost)
-            slidePieces.add(ghost)
-            val pose = ghost.components.get(TransformComponent::class.java)
-            android.util.Log.i("MakeRoomTap", "Ghost placed pos=" + pose?.position + " children=" + parts.size)
+            android.util.Log.i("MakeRoomTap", "Ghost parts added top-level=" + parts.size + " origin=" + origin)
         }
         // One continuous arrow above both seats, from A3 to the ghost.
         val up = 118.0
@@ -1774,26 +1777,25 @@ private fun updateChairs(
         val shaftLen = kotlin.math.hypot(shaftEnd.x - from.x, shaftEnd.y - from.y)
         val shaftMid = Pt((from.x + shaftEnd.x) / 2.0, (from.y + shaftEnd.y) / 2.0)
         val yaw = Math.toDegrees(kotlin.math.atan2(dx, -dy))
-        box(
-            parent = layer,
-            paint = navy,
-            centre = positionOf(shaftMid, up),
-            size = modelVector(5.0 * m, 4.0 * m, shaftLen * m),
-            yaw = yaw,
-        )
+        fun topBox(centre: Vector3, size: Vector3, yawDeg: Double) {
+            val part = ModelEntity(mesh, navy)
+            part.setName("make-room-slide-arrow")
+            part.editPose {
+                position = centre
+                scaleVector = size
+                eulerAngles = EulerAngles(0f, modelAngle(yawDeg), 0f)
+            }
+            placeLayer(content, part)
+            slidePieces.add(part)
+        }
+        topBox(positionOf(shaftMid, up), modelVector(5.0 * m, 4.0 * m, shaftLen * m), yaw)
         val tip = Pt(to.x, to.y)
         for (side in listOf(-1.0, 1.0)) {
             val ang = Math.toRadians(side * 38.0)
             val hx = -ux * kotlin.math.cos(ang) - uy * kotlin.math.sin(ang)
             val hy = ux * kotlin.math.sin(ang) - uy * kotlin.math.cos(ang)
             val barb = Pt(tip.x + hx * head / 2.0, tip.y + hy * head / 2.0)
-            box(
-                parent = layer,
-                paint = navy,
-                centre = positionOf(barb, up),
-                size = modelVector(4.5 * m, 4.0 * m, head * m),
-                yaw = Math.toDegrees(kotlin.math.atan2(hx, -hy)),
-            )
+            topBox(positionOf(barb, up), modelVector(4.5 * m, 4.0 * m, head * m), Math.toDegrees(kotlin.math.atan2(hx, -hy)))
         }
         val tag = labelPlate(layer, "20 cm left", true, wide = true)
         tag.editPose {
@@ -1833,7 +1835,7 @@ private fun updateChairs(
         val bendAt = Pt(p.x + 34.0, p.y - 6.0)
         val bendX = pinchPlate(layer)
         bendX.editPose {
-            position = positionOf(bendAt, 150.0)
+            position = positionOf(bendAt, 108.0)
             scaleVector = Vector3(1.25f, 1.25f, 1.25f)
         }
         val tag = widePlate(layer, "B3 bend blocked", "", true)
