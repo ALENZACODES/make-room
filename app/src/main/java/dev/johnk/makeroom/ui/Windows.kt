@@ -493,7 +493,7 @@ private fun ModelWindow() {
                     // One short line, so the panel stays low enough that the back chair labels stay in view.
                     val names = state.recommendedTucks().joinToString(", ")
                     val last = if (state.a3SlideCm != 0.0) "Slide A3 left 20 cm: 11 cm spare." else "The turn is 13.5 cm short. Slide A3 left 20 cm."
-                    val why = "3 chairs needed. No smaller set opens all 4 moments. " + last
+                    val why = "3 chairs needed. " + last
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1347,7 +1347,7 @@ private fun updateChairs(
                 node.parent.removeChild(oldLabel)
                 oldLabel.destroy(false)
             }
-            node.label = labelPlate(node.parent, labelText, placement.keptTucked, wide = slidHere)
+            node.label = labelPlate(node.parent, labelText, placement.keptTucked, wide = false)
             node.labelText = labelText
         }
 
@@ -1926,7 +1926,7 @@ fun show(
         for ((id, node) in chairs) {
             val dx = when (id) {
                 // After the slide, keep A3 IN over the chair itself.
-                "A3" -> if (slid != 0.0) 48.0 else 16.0
+                "A3" -> if (slid != 0.0) 104.0 else 16.0
                 // B3 IN sits left of B3, clear of A3 IN.
                 "B3" -> if (scene.chairs.firstOrNull { it.chair.id == "B3" }?.keptTucked == true) 18.0 else 0.0
                 else -> 0.0
