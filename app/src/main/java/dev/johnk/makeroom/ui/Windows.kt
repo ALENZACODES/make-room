@@ -1670,7 +1670,7 @@ private fun updateChairs(
         }
         // Move A2 off the X so both stay readable.
         chairs["A2"]?.label?.editPose {
-            position = Vector3((-78.0 * METRES_PER_CM).toFloat(), (62.0 * METRES_PER_CM).toFloat(), 0.03f)
+            position = Vector3((58.0 * METRES_PER_CM).toFloat(), (168.0 * METRES_PER_CM).toFloat(), 0.03f)
         }
         pinchLayer = layer
         placeLayer(content, layer)
