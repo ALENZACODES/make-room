@@ -641,7 +641,7 @@ fun isClosePad(hit: Entity?): Boolean {
 
 
 
-private fun widePlate(parent: Entity, head: String, text: String, short: Boolean): Entity {
+private fun widePlate(parent: Entity, head: String, text: String, short: Boolean, markX: Boolean = false): Entity {
     val bmp = android.graphics.Bitmap.createBitmap(768, 150, android.graphics.Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(bmp)
     canvas.drawColor(android.graphics.Color.WHITE)
@@ -659,10 +659,22 @@ private fun widePlate(parent: Entity, head: String, text: String, short: Boolean
     paint.style = android.graphics.Paint.Style.FILL_AND_STROKE
     paint.strokeWidth = 2.5f
     paint.textAlign = android.graphics.Paint.Align.CENTER
-    canvas.drawText(head, 384f, 64f, paint)
+    // The bend label carries its own red X at the left end, because a separate disc did not show.
+    val textX = if (markX) 430f else 384f
+    canvas.drawText(head, textX, if (text.isEmpty()) 92f else 64f, paint)
     paint.textSize = 46f
     paint.strokeWidth = 1.6f
-    canvas.drawText(text, 384f, 124f, paint)
+    canvas.drawText(text, textX, 124f, paint)
+    if (markX) {
+        val red = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        red.color = android.graphics.Color.rgb(153, 0, 0)
+        red.style = android.graphics.Paint.Style.STROKE
+        red.strokeWidth = 8f
+        canvas.drawCircle(78f, 75f, 52f, red)
+        red.strokeWidth = 12f
+        canvas.drawLine(48f, 45f, 108f, 105f, red)
+        canvas.drawLine(108f, 45f, 48f, 105f, red)
+    }
     val mat = UnlitMaterial.create(BlendingMode.OPAQUE)
     mat.setBaseColor(Color4.fromSRGBHex("#FFFFFF"))
     mat.setBaseColorTexture(TextureResource.create(bmp))
@@ -1809,7 +1821,8 @@ private fun updateChairs(
                 val part = ModelEntity(mesh, navy)
                 part.setName("make-room-ghost-a3")
                 part.editPose {
-                    position = Vector3((origin.x + cx).toFloat(), (origin.y + cy).toFloat(), (origin.z + cz).toFloat())
+                    // Nudge the outline toward the camera and up, so it stays readable if a neighbour overlaps the copy.
+                    position = Vector3((origin.x + cx).toFloat(), (origin.y + cy + 1.2 * m).toFloat(), (origin.z + cz + 2.4 * m).toFloat())
                     scaleVector = modelVector(sx, sy, sz)
                     eulerAngles = EulerAngles(0f, modelAngle(yawDeg), 0f)
                 }
@@ -1838,37 +1851,29 @@ private fun updateChairs(
                 }
             }
         }
-        // One textured arrow plate, the same path as the labels, raised above both seats.
-        // It runs from the far edge of A3 to the centre of the ghost, with the head inside the ghost.
+        // One textured arrow plate, centred between A3 and the ghost, just above the backrests.
+        // Wider than the 20 cm gap, so the shaft starts over A3 and the head ends over the ghost.
         val dx = to.x - from.x
         val dy = to.y - from.y
         val len = kotlin.math.hypot(dx, dy)
         val ux = dx / len
         val uy = dy / len
-        val backCm = a3.chair.widthCm / 2.0
-        val startAt = Pt(from.x - ux * backCm, from.y - uy * backCm)
-        val spanCm = kotlin.math.hypot(to.x - startAt.x, to.y - startAt.y)
         val holder = Entity()
         val arrow = slideArrowPlate(holder)
         check(holder.removeChild(arrow))
-        // The drawn arrow runs from pixel 900 to pixel 150 of 1024, pointing left.
-        val plateCm = spanCm * 1024.0 / 750.0
+        val plateCm = 78.0
         val plateM = (plateCm * m).toFloat()
         val plateH = plateM * 420f / 1024f
-        // Texture centre is pixel 512; the drawn arrow centre is pixel 525. Shift so the drawn ends land on startAt and to.
-        val shiftCm = (525.0 - 512.0) / 1024.0 * plateCm
-        val mid = Pt((startAt.x + to.x) / 2.0, (startAt.y + to.y) / 2.0)
-        val plateAt = Pt(mid.x - ux * shiftCm, mid.y - uy * shiftCm)
-        val yaw = Math.toDegrees(kotlin.math.atan2(dx, -dy))
+        val plateAt = Pt((from.x + to.x) / 2.0, (from.y + to.y) / 2.0)
         arrow.editPose {
-            position = positionOf(plateAt, 168.0)
+            position = positionOf(plateAt, 108.0)
             scaleVector = Vector3(plateM / 0.20f, plateH / 0.082f, 1f)
-            // Face the camera, the same way the labels do. Yawing the plate along the slide turned it edge-on.
+            // Face the camera, the same way the labels do.
             eulerAngles = EulerAngles(0f, 0f, 0f)
         }
         placeLayer(content, arrow)
         slidePieces.add(arrow)
-        android.util.Log.i("MakeRoomTap", "Slide arrow plate spanCm=" + spanCm + " plateCm=" + plateCm + " from=" + startAt + " to=" + to)
+        android.util.Log.i("MakeRoomTap", "Slide arrow plate plateCm=" + plateCm + " from=" + from + " to=" + to)
         // Move the A1 label up and left so it does not cover the landing chair.
         chairs["A1"]?.label?.editPose { position = Vector3((-70.0 * METRES_PER_CM).toFloat(), (190.0 * METRES_PER_CM).toFloat(), 0.03f) }
         // Lift A2 IN and A3 IN so they do not cover the landing chair.
@@ -1900,16 +1905,8 @@ private fun updateChairs(
         }
         val have = if (leg.blockedByTurn) (leg.tightestTurnCm ?: leg.gapCm) else leg.gapCm
         val need = if (leg.blockedByTurn) turnNeedCm else guestWidthCm
-        // Same white disc and red X as frame 01, set on the bend just right of B3.
-        val bendAt = Pt(p.x + 34.0, p.y - 6.0)
-        // Top-level textured disc, raised above the chairs and facing the camera, so the whole X shows.
-        // Keep the disc on the bend layer, the same way the frame 01 X is drawn.
-        val bendX = pinchPlate(layer)
-        bendX.editPose {
-            position = positionOf(bendAt, 170.0)
-            scaleVector = Vector3(1.4f, 1.4f, 1.4f)
-        }
-        val tag = widePlate(layer, "B3 bend blocked", "", true)
+        // The red X is drawn into the label texture, at its left end. A separate disc did not show.
+        val tag = widePlate(layer, "B3 bend blocked", "", true, markX = true)
         // y grows away from the entrance, toward the back of the view. Put the label in front of the bend.
         val at = Pt(p.x + 225.0, p.y - 70.0)
         tag.editPose {
