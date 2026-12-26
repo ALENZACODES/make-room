@@ -1863,7 +1863,8 @@ private fun updateChairs(
         arrow.editPose {
             position = positionOf(plateAt, 168.0)
             scaleVector = Vector3(plateM / 0.20f, plateH / 0.082f, 1f)
-            eulerAngles = EulerAngles(0f, modelAngle(yaw), 0f)
+            // Face the camera, the same way the labels do. Yawing the plate along the slide turned it edge-on.
+            eulerAngles = EulerAngles(0f, 0f, 0f)
         }
         placeLayer(content, arrow)
         slidePieces.add(arrow)
@@ -1902,15 +1903,12 @@ private fun updateChairs(
         // Same white disc and red X as frame 01, set on the bend just right of B3.
         val bendAt = Pt(p.x + 34.0, p.y - 6.0)
         // Top-level textured disc, raised above the chairs and facing the camera, so the whole X shows.
-        val bendHolder = Entity()
-        val bendX = pinchPlate(bendHolder)
-        check(bendHolder.removeChild(bendX))
+        // Keep the disc on the bend layer, the same way the frame 01 X is drawn.
+        val bendX = pinchPlate(layer)
         bendX.editPose {
-            position = positionOf(bendAt, 150.0)
-            scaleVector = Vector3(1.7f, 1.7f, 1.7f)
+            position = positionOf(bendAt, 170.0)
+            scaleVector = Vector3(1.4f, 1.4f, 1.4f)
         }
-        placeLayer(content, bendX)
-        bendPieces.add(bendX)
         val tag = widePlate(layer, "B3 bend blocked", "", true)
         // y grows away from the entrance, toward the back of the view. Put the label in front of the bend.
         val at = Pt(p.x + 225.0, p.y - 70.0)
