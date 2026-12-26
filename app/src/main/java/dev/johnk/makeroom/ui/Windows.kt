@@ -492,14 +492,15 @@ private fun ModelWindow() {
                 if (state.whyOpen) {
                     // One short line, so the panel stays low enough that the back chair labels stay in view.
                     val names = state.recommendedTucks().joinToString(", ")
-                    val last = if (state.a3SlideCm != 0.0) "A3 moved 20 cm left \u00b7 11 cm spare." else "Slide A3 20 cm left \u00b7 13.5 cm short."
-                    val why = "All 16 layouts with fewer changes failed. Tucking " + names + " opens all four moments. " + last
+                    val last = if (state.a3SlideCm != 0.0) "Sliding A3 left 20 cm leaves 11 cm spare." else "The turn is 13.5 cm short. Slide A3 left 20 cm."
+                    val why = "All 16 smaller layouts failed. Tucking " + names + " opens all four moments. " + last
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 2.dp)
                             .border(2.dp, Palette.navy, RoundedCornerShape(10.dp))
-                            .padding(horizontal = 12.dp, vertical = 2.dp),
+                            .padding(horizontal = 12.dp, vertical = 2.dp)
+                            .padding(bottom = 8.dp),
                     ) {
                         BasicText(text = "Why three chairs?", style = TextStyle(color = Palette.navy, fontSize = 46.sp, fontWeight = FontWeight.Bold, lineHeight = 50.sp))
                         BasicText(text = why, style = TextStyle(color = Palette.navy, fontSize = 46.sp, fontWeight = FontWeight.Bold, lineHeight = 50.sp))
@@ -1598,7 +1599,7 @@ private fun updateChairs(
         // far enough left that its right edge clears the outer ring.
         val plateHalfCm = 0.17 / METRES_PER_CM
         // While Why is open the model is smaller and the left edge clips this plate, so move it inward.
-        val plateAt = Pt(door.x + outerR + plateHalfCm - 18.0, door.y - 6.0)
+        val plateAt = Pt(door.x + outerR + plateHalfCm + 28.0, door.y - 28.0)
         tag.editPose {
             position = positionOf(plateAt, 70.0)
             scaleVector = Vector3(1f, 1f, 1f)
@@ -1667,6 +1668,10 @@ private fun updateChairs(
             position = positionOf(pinch, 170.0)
             scaleVector = Vector3(1f, 1f, 1f)
         }
+        // Move A2 off the X so both stay readable.
+        chairs["A2"]?.label?.editPose {
+            position = Vector3((-78.0 * METRES_PER_CM).toFloat(), (62.0 * METRES_PER_CM).toFloat(), 0.03f)
+        }
         pinchLayer = layer
         placeLayer(content, layer)
     }
@@ -1705,13 +1710,35 @@ private fun updateChairs(
         val to = Pt(from.x + side.x * 20.0, from.y + side.y * 20.0)
 
         val layer = Entity()
-        // Keep A2 and A3 labels visible. The destination is a flat plate on the floor.
-        val mark = destinationPlate(layer)
-        // Centre the chair on the landing spot and lift it in front of the chair labels.
-        mark.editPose {
-            position = positionOf(to, 150.0)
-            scaleVector = Vector3(1.15f, 1.15f, 1f)
+        // Flat navy outline on the floor at A3's landing spot, 20 cm to its left.
+        val navy = solid("#011F5B")
+        val m = METRES_PER_CM
+        val hw = a3.chair.widthCm / 2.0
+        val hd = a3.chair.depthCm / 2.0
+        val face = Math.toRadians(a3.chair.facingDeg)
+        val sideV = Pt(kotlin.math.cos(face), kotlin.math.sin(face))
+        val awayV = Pt(-kotlin.math.sin(face), kotlin.math.cos(face))
+        fun corner(sx: Double, sy: Double) = Pt(to.x + sideV.x * sx + awayV.x * sy, to.y + sideV.y * sx + awayV.y * sy)
+        fun edge(a: Pt, b: Pt, up: Double, thick: Double) {
+            val len = kotlin.math.hypot(b.x - a.x, b.y - a.y)
+            if (len < 0.5) return
+            box(
+                parent = layer,
+                paint = navy,
+                centre = positionOf(Pt((a.x + b.x) / 2.0, (a.y + b.y) / 2.0), up),
+                size = modelVector(len * m, 1.6 * m, thick * m),
+                yaw = Math.toDegrees(kotlin.math.atan2(b.y - a.y, b.x - a.x)),
+            )
         }
+        val outline = listOf(
+            corner(-hw, -hd) to corner(hw, -hd),
+            corner(hw, -hd) to corner(hw, hd),
+            corner(hw, hd) to corner(-hw, hd),
+            corner(-hw, hd) to corner(-hw, -hd),
+        )
+        for ((a, b) in outline) edge(a, b, 3.0, 3.2)
+        // Backrest bar just outside the back edge, so the outline reads as a chair.
+        edge(corner(-hw, hd + 4.0), corner(hw, hd + 4.0), 3.0, 5.0)
         // Same plate path as the door-turn label, which is known to draw.
         val call = widePlate(layer, "A3 here", "\u2190 20 cm left", false)
         // Left of the table, clear of the B row.
@@ -1724,19 +1751,39 @@ private fun updateChairs(
         chairs["A1"]?.label?.editPose { position = Vector3((-70.0 * METRES_PER_CM).toFloat(), (190.0 * METRES_PER_CM).toFloat(), 0.03f) }
         // Lift A2 IN and A3 IN so they do not cover the landing chair.
         chairs["A2"]?.label?.editPose { position = Vector3((-30.0 * METRES_PER_CM).toFloat(), (250.0 * METRES_PER_CM).toFloat(), 0.03f) }
-        chairs["A3"]?.label?.editPose { position = Vector3((70.0 * METRES_PER_CM).toFloat(), (255.0 * METRES_PER_CM).toFloat(), 0.03f) }
-        val leadFrom = Pt(to.x - 52.0, to.y - 4.0)
-        val leadTo = Pt(callAt.x + 108.0, callAt.y - 4.0)
+        chairs["A3"]?.label?.editPose { position = Vector3((96.0 * METRES_PER_CM).toFloat(), (230.0 * METRES_PER_CM).toFloat(), 0.03f) }
+        chairs["B2"]?.label?.editPose { position = Vector3((-36.0 * METRES_PER_CM).toFloat(), (118.0 * METRES_PER_CM).toFloat(), 0.03f) }
+        // Continuous line from the right edge of the callout to the left edge of the footprint.
+        val leadFrom = Pt(callAt.x + 108.0, callAt.y)
+        val leadTo = Pt(to.x - hw - 2.0, to.y)
         val leadLen = kotlin.math.hypot(leadTo.x - leadFrom.x, leadTo.y - leadFrom.y)
         if (leadLen > 1.0) {
             val leadMid = Pt((leadFrom.x + leadTo.x) / 2.0, (leadFrom.y + leadTo.y) / 2.0)
+            val yaw = Math.toDegrees(kotlin.math.atan2(leadTo.y - leadFrom.y, leadTo.x - leadFrom.x))
             box(
                 parent = layer,
-                paint = solid("#011F5B"),
-                centre = positionOf(leadMid, 175.0),
-                size = modelVector(5.0 * METRES_PER_CM, 2.0 * METRES_PER_CM, leadLen * METRES_PER_CM),
-                yaw = Math.toDegrees(kotlin.math.atan2(leadTo.x - leadFrom.x, -(leadTo.y - leadFrom.y))),
+                paint = solid("#FFFFFF"),
+                centre = positionOf(leadMid, 4.0),
+                size = modelVector(leadLen * m, 1.2 * m, 7.0 * m),
+                yaw = yaw,
             )
+            box(
+                parent = layer,
+                paint = navy,
+                centre = positionOf(leadMid, 5.5),
+                size = modelVector(leadLen * m, 1.6 * m, 3.2 * m),
+                yaw = yaw,
+            )
+            val ux = (leadTo.x - leadFrom.x) / leadLen
+            val uy = (leadTo.y - leadFrom.y) / leadLen
+            val head = 16.0
+            for (sign in listOf(-1.0, 1.0)) {
+                val ang = Math.toRadians(sign * 32.0)
+                val bx = -(ux * kotlin.math.cos(ang) - uy * kotlin.math.sin(ang))
+                val by = -(ux * kotlin.math.sin(ang) + uy * kotlin.math.cos(ang))
+                val tail = Pt(leadTo.x + bx * head, leadTo.y + by * head)
+                edge(leadTo, tail, 5.5, 3.2)
+            }
         }
         slideLayer = layer
         placeLayer(content, layer)
@@ -1761,10 +1808,18 @@ private fun updateChairs(
         }
         val have = if (leg.blockedByTurn) (leg.tightestTurnCm ?: leg.gapCm) else leg.gapCm
         val need = if (leg.blockedByTurn) turnNeedCm else guestWidthCm
+        // Same white disc and red X as frame 01, set on the bend just right of B3.
+        val bendAt = Pt(p.x + 34.0, p.y - 6.0)
         val bendX = pinchPlate(layer)
         bendX.editPose {
-            position = positionOf(Pt(p.x + 62.0, p.y - 8.0), 190.0)
-            scaleVector = Vector3(1.25f, 1.25f, 1f)
+            position = positionOf(bendAt, 170.0)
+            scaleVector = Vector3(1f, 1f, 1f)
+        }
+        // Box X on the bend as well, in case the plate is hidden.
+        val white = solid("#FFFFFF")
+        box(parent = layer, paint = white, centre = positionOf(bendAt, 10.0), size = modelVector(22.0 * m, 2.0 * m, 22.0 * m), yaw = 0.0)
+        for (ang in listOf(45.0, -45.0)) {
+            box(parent = layer, paint = paint, centre = positionOf(bendAt, 12.0), size = modelVector(20.0 * m, 2.4 * m, 4.0 * m), yaw = ang)
         }
         val tag = widePlate(layer, "B3 bend blocked", "", true)
         // y grows away from the entrance, toward the back of the view. Put the label in front of the bend.
@@ -1872,7 +1927,7 @@ fun show(
                 // After the slide, keep A3 IN over the chair itself.
                 "A3" -> if (slid != 0.0) 48.0 else 16.0
                 // B3 IN sits left of B3, clear of A3 IN.
-                "B3" -> if (scene.chairs.firstOrNull { it.chair.id == "B3" }?.keptTucked == true) 70.0 else 0.0
+                "B3" -> if (scene.chairs.firstOrNull { it.chair.id == "B3" }?.keptTucked == true) 18.0 else 0.0
                 else -> 0.0
             }
             val lift = when {
