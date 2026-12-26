@@ -338,4 +338,30 @@ fun toggleTucked(id: String) {
         sceneCache = key to snap
         return snap
     }
+
+    /** Debug capture only. Runs the same button actions that reach the named frame. */
+    fun applyCaptureFrame(frame: String): Boolean {
+        val steps = dev.johnk.makeroom.core.CaptureFrames.steps(frame)
+        if (steps.isEmpty()) return false
+        for (step in steps) {
+            when {
+                step == "reset" -> {
+                    handTucked = emptySet()
+                    showPlan = false
+                    previewPlan = false
+                    clearTuckHistory()
+                }
+                step == "apply" -> applyRecommended()
+                step == "undo" -> undoTuck()
+                step.startsWith("tuck:") -> {
+                    val id = step.removePrefix("tuck:")
+                    if (id !in handTucked) toggleTucked(id)
+                }
+                step == "preview" -> setPreview(true)
+                step == "slide" -> toggleA3Slide()
+                step == "why" -> showWhy(true)
+            }
+        }
+        return true
+    }
 }

@@ -819,7 +819,7 @@ private fun cmPlate(parent: Entity): Entity {
     val mat = UnlitMaterial.create(BlendingMode.OPAQUE)
     mat.setBaseColor(Color4.fromSRGBHex("#FFFFFF"))
     mat.setBaseColorTexture(TextureResource.create(bmp))
-    val plate = ModelEntity(MeshResource.createPlane(0.16f, 0.07f, 0.004f), mat)
+    val plate = ModelEntity(MeshResource.createPlane(0.09f, 0.038f, 0.004f), mat)
     plate.setName("make-room-slide-arrow")
     check(parent.addChild(plate))
     return plate
@@ -1901,7 +1901,7 @@ private fun updateChairs(
             val part = ModelEntity(mesh, red)
             part.setName("make-room-slide-arrow")
             part.editPose {
-                position = positionOf(mid, 6.0)
+                position = positionOf(mid, 52.0)
                 // Long axis is Z, same convention as the door-turn leader.
                 scaleVector = modelVector(widthCm * m, 2.4 * m, segLen * m)
                 eulerAngles = EulerAngles(0f, modelAngle(Math.toDegrees(kotlin.math.atan2(sx, -sy))), 0f)
@@ -1909,7 +1909,11 @@ private fun updateChairs(
             placeLayer(content, part)
             slidePieces.add(part)
         }
-        floorSeg(from, to, 9.0)
+        // Draw the same short move on the open floor in front of the seats, so the chairs do not hide it.
+        val front = 36.0
+        val fromFront = Pt(from.x, from.y - front)
+        val toFront = Pt(to.x, to.y - front)
+        floorSeg(fromFront, toFront, 9.0)
         // Two strokes back from the tip, inside the ghost footprint (about 45 by 50 cm).
         val headLen = 14.0
         val headAng = Math.toRadians(32.0)
@@ -1920,7 +1924,7 @@ private fun updateChairs(
             val sa = kotlin.math.sin(sign * headAng)
             val hx = backX * ca - backY * sa
             val hy = backX * sa + backY * ca
-            floorSeg(to, Pt(to.x + hx * headLen, to.y + hy * headLen), 7.0)
+            floorSeg(toFront, Pt(toFront.x + hx * headLen, toFront.y + hy * headLen), 7.0)
         }
         // "20 cm" plate just in front of the arrow, on the camera side of the floor, facing the camera.
         val tagHolder = Entity()
@@ -1928,11 +1932,11 @@ private fun updateChairs(
         check(tagHolder.removeChild(tag))
         val mid = Pt((from.x + to.x) / 2.0, (from.y + to.y) / 2.0)
         // Further toward the camera and lower, so the plate sits on the open floor in front of the arrow.
-        val frontCm = a3.chair.depthCm / 2.0 + 62.0
-        val tagAt = Pt(mid.x, mid.y - frontCm)
+        val frontCm = a3.chair.depthCm / 2.0 + 70.0
+        val tagAt = Pt(mid.x - 6.0, mid.y - frontCm)
         tag.editPose {
-            position = positionOf(tagAt, 8.0)
-            scaleVector = Vector3(1.05f, 1.05f, 1f)
+            position = positionOf(tagAt, 10.0)
+            scaleVector = Vector3(0.62f, 0.62f, 1f)
             eulerAngles = EulerAngles(0f, 0f, 0f)
         }
         placeLayer(content, tag)
@@ -1971,10 +1975,10 @@ private fun updateChairs(
         // The red X is drawn into the label texture, at its left end. A separate disc did not show.
         val tag = widePlate(layer, "B3 bend blocked", "", true, markX = true)
         // y grows away from the entrance, toward the back of the view. Put the label in front of the bend.
-        val at = Pt(p.x + 225.0, p.y - 70.0)
+        val at = Pt(p.x + 150.0, p.y - 155.0)
         tag.editPose {
             position = positionOf(at, 80.0)
-            scaleVector = Vector3(0.85f, 0.85f, 0.85f)
+            scaleVector = Vector3(0.72f, 0.72f, 0.72f)
         }
         val leadFrom = Pt(p.x + radius, p.y)
         val leadTo = Pt(at.x - 0.09 / METRES_PER_CM, at.y)
@@ -2075,7 +2079,7 @@ fun show(
             val b3Tucked = scene.chairs.firstOrNull { it.chair.id == "B3" }?.keptTucked == true
             val dx = when (id) {
                 // Keep A3 IN over its own backrest, shifted left so B3 IN cannot cover it.
-                "A3" -> if (a3Tucked && b3Tucked && slid == 0.0) -42.0 else 0.0
+                "A3" -> if (a3Tucked && b3Tucked && slid == 0.0) -70.0 else if (a3Tucked && slid == 0.0) -28.0 else 0.0
                 // B3 IN sits to the right of B3, clear of A3 IN.
                 "B3" -> if (b3Tucked) 48.0 else 0.0
                 else -> 0.0
@@ -2084,7 +2088,7 @@ fun show(
                 id == "A2" -> 124.0
                 id == "A3" && slid != 0.0 -> 118.0
                 // Tucked A3: above its own backrest.
-                id == "A3" && a3Tucked -> 168.0
+                id == "A3" && a3Tucked -> 108.0
                 // Tucked B3: above its own backrest, higher than A3 IN so the plates do not meet.
                 id == "B3" && b3Tucked -> 210.0
                 id.startsWith("B") -> 70.0
