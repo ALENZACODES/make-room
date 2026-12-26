@@ -1,3 +1,0 @@
-Answer in chat only, from these attachments. Don't use connectors, GitHub or any outside source.
-
-Grade Make Room from README.md and the eight frames in this folder on the four PICO criteria: Innovation and Creativity, Spatial Experience Design, Technical Implementation, and Polish and Presentation. Score each out of 10 with equal weights, and give an overall score out of 10. The previous build scored 9.40. Say which of its fixes landed and which did not. Then list the next fixes in priority order, with the exact change for each and the score gain you expect from it, and give a projected score after those fixes.
