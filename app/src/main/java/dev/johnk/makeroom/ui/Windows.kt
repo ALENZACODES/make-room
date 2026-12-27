@@ -50,7 +50,10 @@ import com.pico.spatial.ui.foundation.dsl.SpatialAppScope
 import com.pico.spatial.ui.foundation.dsl.WindowContainer
 import com.pico.spatial.ui.foundation.dsl.WindowContainerSize
 import com.pico.spatial.ui.foundation.gesture.TargetEntity
+import com.pico.spatial.ui.foundation.gesture.detectSpatialDragGesture
 import com.pico.spatial.ui.foundation.gesture.detectSpatialTapGesture
+import dev.johnk.makeroom.core.resolveChairDrag
+import dev.johnk.makeroom.core.spatialDeltaToFloorCm
 import com.pico.spatial.ui.platform.LengthUnit
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicText
@@ -93,6 +96,12 @@ private const val MODEL_LIFT = 0.09f
 
 // Pitch of the tabletop view, in degrees from flat.
 private const val VIEW_PITCH = 42.0
+
+// Life-size 1:1 floor projection: 1 cm in the room equals 1 cm (0.01 m) in physical space.
+private const val FLOOR_FIT = (1.0 / MODEL_SCALE).toFloat()
+private const val FLOOR_PITCH = 16.0
+private const val FLOOR_DROP_M = -0.34f
+private const val FLOOR_FORWARD_M = -0.95f
 
 // Change this only if the device expects radians.
 private const val USE_DEGREES = true
@@ -167,6 +176,73 @@ private fun ModelWindow() {
         Column(
             modifier = Modifier.fillMaxSize(),
         ) {
+            if (state.floorMode) {
+                val floorIssue = scene.blockedLeg()
+                val floorDoorFree = minOf(scene.check.toSeat.doorTurnCm, scene.check.backToDoor.doorTurnCm)
+                val floorTurnNeed = state.guest.turningDiameterCm
+                val floorShort = floorDoorFree > 1.0 && floorDoorFree + 0.05 < floorTurnNeed
+                val floorBest = state.result?.best
+                val floorTucked = scene.chairs.filter { it.keptTucked }.map { it.chair.id }.toSet()
+                val floorRemaining = state.recommendedTucks().filter { it !in floorTucked }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .background(Palette.white, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    BasicText(
+                        text = "Make Room  ·  1:1 FLOOR ROUTE  ·  SEAT " + state.seatId,
+                        style = TextStyle(color = Palette.navy, fontSize = 56.sp, fontWeight = FontWeight.Bold),
+                    )
+                    val floorHeadline = when {
+                        !scene.check.ok -> "Route blocked · " + cm1(guestWidthCm - (floorIssue?.gapCm ?: 0.0)) + " cm short · 91.5 cm corridor shown 1:1 on floor"
+                        floorShort -> "Path open · Door turn " + cm1(floorTurnNeed - floorDoorFree) + " cm short · 152.5 cm circle shown 1:1"
+                        else -> "Path open · Door turn fits (" + cm1(floorDoorFree - floorTurnNeed) + " cm spare) · 1:1 floor scale"
+                    }
+                    BasicText(
+                        text = floorHeadline,
+                        style = TextStyle(
+                            color = if (!scene.check.ok || floorShort) Palette.red else Palette.navy,
+                            fontSize = 48.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        BasicText(
+                            text = "Tabletop",
+                            modifier = Modifier.background(Palette.navy, RoundedCornerShape(50.dp)).clickable {
+                                state.chooseFloorMode(false)
+                            }.padding(horizontal = 16.dp, vertical = 6.dp),
+                            style = TextStyle(color = Palette.white, fontSize = 48.sp, fontWeight = FontWeight.Bold),
+                        )
+                        if (floorRemaining.isNotEmpty() && floorBest != null) {
+                            BasicText(
+                                text = "Apply all " + floorBest.peopleAsked,
+                                modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(50.dp)).background(Palette.white, RoundedCornerShape(50.dp)).clickable {
+                                    state.applyRecommended()
+                                }.padding(horizontal = 16.dp, vertical = 6.dp),
+                                style = TextStyle(color = Palette.navy, fontSize = 48.sp, fontWeight = FontWeight.Bold),
+                            )
+                        }
+                        if (floorRemaining.isEmpty() && (floorShort || state.a3SlideCm != 0.0)) {
+                            BasicText(
+                                text = if (state.a3SlideCm != 0.0) "Slide A3 back" else "Slide A3 20 cm",
+                                modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(50.dp)).background(Palette.white, RoundedCornerShape(50.dp)).clickable {
+                                    state.toggleA3Slide()
+                                }.padding(horizontal = 16.dp, vertical = 6.dp),
+                                style = TextStyle(color = Palette.navy, fontSize = 48.sp, fontWeight = FontWeight.Bold),
+                            )
+                        }
+                        BasicText(
+                            text = "Back to Room",
+                            modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(50.dp)).background(Palette.white, RoundedCornerShape(50.dp)).clickable { close() }.padding(horizontal = 16.dp, vertical = 6.dp),
+                            style = TextStyle(color = Palette.navy, fontSize = 48.sp, fontWeight = FontWeight.Bold),
+                        )
+                    }
+                }
+            }
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -221,6 +297,8 @@ private fun ModelWindow() {
                                     state.recommendedTucks().isNotEmpty() &&
                                     state.recommendedTucks().all { id -> scene.chairs.any { it.chair.id == id && it.keptTucked } },
                                 whyOpen = state.whyOpen,
+                                floorMode = state.floorMode,
+                                grabbedChairId = state.grabbedChairId,
                             )
                         } catch (e: Exception) {
                             android.util.Log.i(
@@ -282,6 +360,66 @@ private fun ModelWindow() {
                                         id?.let(toggle)
                                     }
                                 }
+                            }
+                            .pointerInput(model, context) {
+                                var dragId: String? = null
+                                var startTucked = false
+                                var startShift = 0.0
+                                var accX = 0.0
+                                var accY = 0.0
+                                var accZ = 0.0
+                                detectSpatialDragGesture(
+                                    context = context,
+                                    targetedToEntity = TargetEntity.any(),
+                                    onDragStart = { _, value ->
+                                        val id = model.chairFor(value.targetEntity)
+                                        if (id != null && DinnerState.startChairGrab(id)) {
+                                            val snap = DinnerState.scene()
+                                            val placement = snap.chairs.firstOrNull { it.chair.id == id }
+                                            dragId = id
+                                            startTucked = placement?.keptTucked == true
+                                            startShift = placement?.shiftCm ?: 0.0
+                                            accX = 0.0
+                                            accY = 0.0
+                                            accZ = 0.0
+                                            android.util.Log.i("MakeRoomTap", "Spatial grab start chair=" + id)
+                                        } else {
+                                            dragId = null
+                                        }
+                                    },
+                                    onDrag = { value ->
+                                        val id = dragId ?: return@detectSpatialDragGesture
+                                        val chair = DinnerState.room.chairs.firstOrNull { it.id == id }
+                                            ?: return@detectSpatialDragGesture
+                                        accX += value.dragAmount.x.toDouble()
+                                        accY += value.dragAmount.y.toDouble()
+                                        accZ += value.dragAmount.z.toDouble()
+                                        val metersPerCm = if (DinnerState.floorMode) 0.01 else METRES_PER_CM * MODEL_FIT
+                                        val pitch = if (DinnerState.floorMode) FLOOR_PITCH else VIEW_PITCH
+                                        val floorDelta = spatialDeltaToFloorCm(accX, accY, accZ, metersPerCm, pitch)
+                                        val res = resolveChairDrag(
+                                            chair = chair,
+                                            currentlyTucked = startTucked,
+                                            currentShiftCm = startShift,
+                                            dragFloorDxCm = floorDelta.x,
+                                            dragFloorDyCm = floorDelta.y,
+                                        )
+                                        DinnerState.applyChairDrag(id, res.tucked, res.shiftCm)
+                                    },
+                                    onDragEnd = {
+                                        if (dragId != null) {
+                                            android.util.Log.i("MakeRoomTap", "Spatial grab end chair=" + dragId)
+                                            DinnerState.endChairGrab()
+                                            dragId = null
+                                        }
+                                    },
+                                    onDragCancel = {
+                                        if (dragId != null) {
+                                            DinnerState.endChairGrab()
+                                            dragId = null
+                                        }
+                                    },
+                                )
                             },
                         initial = { content, _ ->
                             drawModel(content)
@@ -293,6 +431,7 @@ private fun ModelWindow() {
                 }
             }
 
+            if (!state.floorMode) {
             Spacer(modifier = Modifier.height(if (state.whyOpen) 4.dp else 16.dp))
             val issue = scene.blockedLeg()
             val best = state.result?.best
@@ -307,9 +446,27 @@ private fun ModelWindow() {
                     .padding(horizontal = 14.dp, vertical = 4.dp),
             ) {
                 BasicText(
-                    text = "Make Room  ·  " + state.moment.label.uppercase() + "  ·  SEAT " + state.seatId,
+                    text = if (state.floorMode) {
+                        "Make Room  ·  1:1 FLOOR  ·  SEAT " + state.seatId
+                    } else {
+                        "Make Room  ·  " + state.moment.label.uppercase() + "  ·  SEAT " + state.seatId
+                    },
                     style = TextStyle(color = Palette.navy, fontSize = 61.sp, fontWeight = FontWeight.Bold),
                 )
+                state.grabbedChairId?.let { gid ->
+                    val gPlacement = scene.chairs.firstOrNull { it.chair.id == gid }
+                    val gShift = gPlacement?.shiftCm ?: 0.0
+                    val gDesc = buildString {
+                        append("Grabbed ").append(gid)
+                        if (gPlacement?.keptTucked == true) append(" · tucked") else append(" · pulled out")
+                        if (kotlin.math.abs(gShift) >= 0.5) append(" · slid ").append(cm(kotlin.math.abs(gShift))).append(" cm")
+                        append(" · route live")
+                    }
+                    BasicText(
+                        text = gDesc,
+                        style = TextStyle(color = Palette.navy, fontSize = 48.sp, fontWeight = FontWeight.Bold),
+                    )
+                }
                 val widthShort = issue?.pinch != null && issue.blockedByTurn.not() && issue.gapCm + 0.05 < guestWidthCm
                 val doorFree = minOf(scene.check.toSeat.doorTurnCm, scene.check.backToDoor.doorTurnCm)
                 val turnNeed = state.guest.turningDiameterCm
@@ -412,7 +569,7 @@ private fun ModelWindow() {
                     scene.chairs.filter { it.chair.id.startsWith("B") },
                     scene.chairs.filter { it.chair.id.startsWith("A") },
                 )
-                for (rowChairs in rows) {
+                if (!state.floorMode) for (rowChairs in rows) {
                     // Own row, separated from Back to Room so a selector tap cannot close the window.
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(top = if (state.whyOpen) 4.dp else 14.dp, bottom = if (state.whyOpen) 2.dp else 6.dp),
@@ -486,6 +643,13 @@ private fun ModelWindow() {
                     )
                 }
                 BasicText(
+                    text = if (state.floorMode) "Tabletop" else "Floor 1:1",
+                    modifier = (if (state.floorMode) Modifier.background(Palette.navy, RoundedCornerShape(50.dp)) else Modifier.border(2.dp, Palette.navy, RoundedCornerShape(50.dp)).background(Palette.white, RoundedCornerShape(50.dp))).clickable {
+                        state.chooseFloorMode(!state.floorMode)
+                    }.padding(horizontal = 14.dp, vertical = if (state.whyOpen) 1.dp else 6.dp),
+                    style = TextStyle(color = if (state.floorMode) Palette.white else Palette.navy, fontSize = 57.sp, fontWeight = FontWeight.Bold),
+                )
+                BasicText(
                     text = if (state.whyOpen) "Hide why" else "Why three chairs?",
                     modifier = Modifier.border(2.dp, Palette.navy, RoundedCornerShape(50.dp)).background(Palette.white, RoundedCornerShape(50.dp)).clickable { state.showWhy(!state.whyOpen) }.padding(horizontal = 14.dp, vertical = if (state.whyOpen) 1.dp else 6.dp),
                     style = TextStyle(color = Palette.navy, fontSize = 57.sp, fontWeight = FontWeight.Bold),
@@ -512,6 +676,7 @@ private fun ModelWindow() {
                         BasicText(text = why, style = TextStyle(color = Palette.navy, fontSize = 40.sp, fontWeight = FontWeight.Bold, lineHeight = 44.sp))
                     }
                 }
+            }
             }
         }
     }
@@ -1045,6 +1210,10 @@ private fun addClosePad(
     // same pieces draw when each one is added to the view directly.
     private val shown = mutableListOf<Entity>()
     private val tilted = mutableMapOf<Entity, Pair<Vector3, EulerAngles>>()
+    private val roomShell = mutableSetOf<Entity>()
+    private var grabLayer: Entity? = null
+    private var lastFloorMode = false
+    private var lastGrabbedId: String? = null
 
     private var lastScene: SceneSnapshot? = null
     private var lastWidth = 0.0
@@ -1110,7 +1279,7 @@ private fun addClosePad(
     private fun piece(
         parent: Entity,
         p: FloorPiece,
-    ) {
+    ): Entity {
         val layer = p.layer
         val m = METRES_PER_CM
 
@@ -1120,7 +1289,7 @@ private fun addClosePad(
             solid(layer.hex)
         }
 
-        box(
+        return box(
             parent = parent,
             paint = paint,
             centre = positionOf(p.centre, layer.up),
@@ -1163,17 +1332,19 @@ private fun addClosePad(
                 else -> continue
             }
 
-            box(
+            val built = box(
                 parent = parent,
                 paint = solid(hex),
                 centre = modelVector(b.cx, b.cy, b.cz),
                 size = modelVector(b.sx, b.sy, b.sz),
                 yaw = b.rotationDeg,
             )
+            if (b.kind == BoxKind.FLOOR || b.kind == BoxKind.TABLE || b.kind == BoxKind.FURNITURE) roomShell.add(built)
         }
 
         room.modelWalls().forEach {
-            piece(parent, it)
+            val w = piece(parent, it)
+            roomShell.add(w)
         }
 
         val byId = boxes.associateBy { it.id }
@@ -1716,7 +1887,7 @@ private fun updateChairs(
             "Door turn · " + cm1(-short) + " cm spare"
         }
         val text = cm1(freeCm) + " / " + cm1(needCm) + " cm"
-        val tag = widePlate(layer, head, "", short > 0.05)
+        val tag = if (lastFloorMode) Entity().also { layer.addChild(it) } else widePlate(layer, head, "", short > 0.05)
         // Put the measurement plate in front of the circle, clear of both rings,
         // and join it to the outer ring with a thin leader line.
         val outerR = if (needCm > freeCm + 0.05) needCm / 2.0 else radius
@@ -1970,6 +2141,47 @@ private fun updateChairs(
     private var lastWhy = false
     private var turnLayer: Entity? = null
 
+private fun updateGrabRing(content: SpatialViewContent, scene: SceneSnapshot, grabbedChairId: String?) {
+    grabLayer?.let { g ->
+        runCatching { content.removeEntity(g); g.destroy(false) }
+        shown.remove(g); tilted.remove(g); baseScales.remove(g)
+    }
+    grabLayer = null
+    val id = grabbedChairId ?: return
+    val placement = scene.chairs.firstOrNull { it.chair.id == id } ?: return
+    val layer = Entity()
+    layer.setName("make-room-grab-ring")
+    val r = 34.0
+    val segs = 20
+    val step = 2.0 * Math.PI / segs
+    val segLen = 2.0 * r * Math.sin(step / 2.0) * 0.72
+    val m = METRES_PER_CM
+    val ringPaint = UnlitMaterial.create(BlendingMode.OPAQUE).apply {
+        setBaseColor(Color4.fromSRGBHex("#990000"))
+    }
+    for (i in 0 until segs) {
+        val ang = i * step
+        val px = placement.centre.x + r * Math.cos(ang)
+        val py = placement.centre.y + r * Math.sin(ang)
+        box(
+            parent = layer,
+            paint = ringPaint,
+            centre = positionOf(Pt(px, py), 3.5),
+            size = modelVector(segLen * m, 3.0 * m, 5.0 * m),
+            yaw = Math.toDegrees(ang) + 90.0,
+        )
+    }
+    // Floating grab badge positioned cleanly to the left of the grabbed chair
+    val badge = widePlate(layer, "Grabbed " + id + " · live route", "", short = false)
+    badge.editPose {
+        position = positionOf(Pt(placement.centre.x - 225.0, placement.centre.y - 30.0), H.BACK_TOP_CM + 82.0)
+    }
+    tiltIntoView(layer)
+    content.addEntity(layer)
+    shown.add(layer)
+    grabLayer = layer
+}
+
 fun show(
     content: SpatialViewContent,
     scene: SceneSnapshot,
@@ -1981,6 +2193,8 @@ fun show(
     door: Pt? = null,
     slideHint: Boolean = false,
     whyOpen: Boolean = false,
+    floorMode: Boolean = false,
+    grabbedChairId: String? = null,
 ) {
     if (owner !== content) {
         clear()
@@ -1991,11 +2205,15 @@ fun show(
         lastScene == scene &&
         lastWidth == guestWidthCm &&
         lastPreview == preview &&
-        lastWhy == whyOpen
+        lastWhy == whyOpen &&
+        lastFloorMode == floorMode &&
+        lastGrabbedId == grabbedChairId
     ) {
         return
     }
     lastWhy = whyOpen
+    lastFloorMode = floorMode
+    lastGrabbedId = grabbedChairId
 
     val parent = root ?: Entity().also { staging ->
         owner = content
@@ -2100,6 +2318,7 @@ fun show(
     updatePinchMark(content, scene)
     updateSlideHint(content, scene, slideHint)
     updateBlockedBend(content, scene, guestWidthCm, turnNeedCm)
+    updateGrabRing(content, scene, grabbedChairId)
     lastPreview = preview
 
     // Only newly constructed pieces remain under staging.
@@ -2114,25 +2333,46 @@ fun show(
 
     // Back to Room is a panel button, so the pad does not cover the panel.
 
-    // Keep every piece at the pose it was first tilted to, so an edit never turns the model.
+    // Keep every piece at the pose for the active view: Tabletop (42 deg, miniature) or Floor 1:1 (flat, life-size).
+    val activePitch = if (floorMode) FLOOR_PITCH else VIEW_PITCH
+    val activeFit = if (floorMode) FLOOR_FIT else MODEL_FIT
+    val a = Math.toRadians(activePitch)
+    val c = Math.cos(a).toFloat()
+    val sn = Math.sin(a).toFloat()
     for (piece in shown) {
         if (piece === sliding) continue
         val saved = tilted[piece] ?: continue
         val pose = piece.components.get(TransformComponent::class.java) ?: continue
-        val a = Math.toRadians(VIEW_PITCH)
-        val c = Math.cos(a).toFloat()
-        val sn = Math.sin(a).toFloat()
         val base = saved.first
         val baseRot = saved.second
-        val lift = if (piece.getName() == "make-room-close" || piece.getParent()?.getName() == "make-room-close") 0f else 0.02f
-        pose.position = Vector3(base.x, base.y * c - base.z * sn + lift - 0.055f, base.y * sn + base.z * c)
-        pose.eulerAngles = EulerAngles(baseRot.pitch + modelAngle(VIEW_PITCH), baseRot.yaw, baseRot.roll)
-        // Enlarge the whole model about the view centre, and lift it so it fills the upper part of the view above the panel.
-        val fit = MODEL_FIT
-        pose.position = Vector3(pose.position.x * fit, pose.position.y * fit + MODEL_LIFT, pose.position.z * fit)
-        // Scale each top-level piece about its own centre, from its saved size, so repeated draws do not shrink it.
         val baseScale = baseScales.getOrPut(piece) { pose.scaleVector }
-        pose.scaleVector = if (fit != 1f) Vector3(baseScale.x * fit, baseScale.y * fit, baseScale.z * fit) else baseScale
+        if (floorMode && piece in roomShell) {
+            // Hide the opaque tabletop floor slab in 1:1 Floor mode so the real room floor shows through.
+            pose.scaleVector = Vector3(0.0001f, 0.0001f, 0.0001f)
+            pose.position = Vector3(0f, -5f, 0f)
+            piece.components.set(pose)
+            continue
+        }
+        val lift = if (floorMode || piece.getName() == "make-room-close" || piece.getParent()?.getName() == "make-room-close") 0f else 0.02f
+        val yOffset = if (floorMode) 0f else -0.055f
+        pose.position = Vector3(base.x, base.y * c - base.z * sn + lift + yOffset, base.y * sn + base.z * c)
+        pose.eulerAngles = EulerAngles(baseRot.pitch + modelAngle(activePitch), baseRot.yaw, baseRot.roll)
+        if (floorMode) {
+            // Shift the 1:1 room so the doorway and right-side route sit dead-centre in front of the user.
+            val shiftX = -0.35f
+            val shiftZ = -0.55f
+            pose.position = Vector3(
+                pose.position.x * activeFit + shiftX,
+                pose.position.y * activeFit + FLOOR_DROP_M,
+                pose.position.z * activeFit + FLOOR_FORWARD_M + shiftZ,
+            )
+            val isChairGroup = chairs.values.any { it.parent === piece }
+            val yFit = if (isChairGroup) activeFit * 0.03f else activeFit
+            pose.scaleVector = Vector3(baseScale.x * activeFit, baseScale.y * yFit, baseScale.z * activeFit)
+        } else {
+            pose.position = Vector3(pose.position.x * activeFit, pose.position.y * activeFit + MODEL_LIFT, pose.position.z * activeFit)
+            pose.scaleVector = if (activeFit != 1f) Vector3(baseScale.x * activeFit, baseScale.y * activeFit, baseScale.z * activeFit) else baseScale
+        }
         piece.components.set(pose)
     }
 
@@ -2203,6 +2443,10 @@ fun clear() {
 
     shown.clear()
     tilted.clear()
+    roomShell.clear()
+    grabLayer = null
+    lastFloorMode = false
+    lastGrabbedId = null
 
     closePad?.let { pad ->
         runCatching {

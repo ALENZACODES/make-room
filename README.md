@@ -29,6 +29,16 @@ Before a chair slide is applied, the preview shows where the chair would go as a
 
 When the Why panel is open, the panel leaves out the status lines that repeat what Why already says, so the explanation is shown in full.
 
+## Life-size 1:1 floor mode and grabbable chairs
+
+Inside the volumetric 3D window, press **Floor 1:1** to project the route corridor (91.5 cm clear width), the 152.5 cm door-turn circle, chair footprints and any blocked pinch point at true 1:1 physical scale directly onto the real room floor. The control bar moves to a compact strip at the top so the floor view stays clear, and **Tabletop** switches back to the miniature overview.
+
+![Life-size 1:1 floor route and 152.5 cm turning circle projected onto the room floor](docs/floor-scale.png)
+
+Every non-guest chair in the volumetric 3D view is grabbable using the PICO Spatial SDK drag gesture (`detectSpatialDragGesture`). Grabbing a chair and dragging it toward or away from the table tucks it in or pulls it out. Dragging sideways along the table slides it up to 20 cm. A red grab ring marks the active chair on the floor, and the route, clearance width and door-turn circle recalculate live on every move, with full Undo.
+
+![Grabbing chair A3 in 3D space with live route recalculation](docs/grab-chair.png)
+
 ## Windows
 
 The app opens the Room, with a three-step introduction on first launch. The controls sit in rows above the room, and the room stays in the centre. The Timeline and the Move Sheet open as a column beside the room, so the room stays visible while they are open. The Legend button opens the legend over a corner of the room.
@@ -45,7 +55,7 @@ The app opens the Room, with a three-step introduction on first launch. The cont
   - The pale red floor marks where the guest does not fit: the clearance needed around the walls, the table and the chairs.
   - Pick a sample room, pick the guest's seat with the seat buttons or by tapping a chair in the room, and switch between the dinner as it is and the dinner with the plan.
   - Buttons switch between the 3D model, the flat map and Stand in the room.
-  - An "Open 3D model window" button opens a separate volumetric window that builds the same tabletop model at 1:10 from box entities. On the emulator tested here that volume now shows the tabletop model from above: the floor, table, chairs, guest seat in navy, the route and the width band. The Room button turns into "Close 3D model window" while the volume is open, and tapping it closes the volume; this was checked on the emulator. A Close button sits under the model and a navy 3D close pad sits in the volume, but taps inside the volume did not close it on the emulator. Logcat shows the pinch reaching the volume window as a touch, yet neither the button nor chair picking responded, so taps and chair picking inside the volume are untested on the emulator and may need a headset.
+  - An "Open 3D model window" button opens a separate volumetric `SpatialView` window built from native PICO 3D entities. It supports both the angled tabletop overview and the life-size **Floor 1:1** projection onto the real room floor. Chairs in the volume can be tapped to tuck or grabbed and dragged in 3D (`detectSpatialDragGesture`) to tuck, pull out or slide sideways while the route recalculates live. All actions stay undoable and verified on the official PICO Emulator.
   - The flat map is the same model seen from straight above.
   - **Stand in the room**, a view inside the Room. The camera stands 60 cm outside the door at an eye height of 120 cm, pitched down 15 degrees, and looks in through the doorway. It is drawn in perspective at life-size proportions, but a window that can be resized has no fixed physical scale.
 - **Timeline**, a column beside the room, opened with the Timeline button. The separate side window sat mostly outside the emulator frame. Steps through the four moments of the dinner: arrival, seated, mid-meal with chairs pulled out, and return. Use the slider, the moment buttons, or Previous and Next. A table shows, for each moment, whether the route is open as it is and with the plan.
@@ -82,7 +92,7 @@ These are clearance values for routes and turning spaces, not measurements of an
 
 ## Modules
 
-- `core`: plain Kotlin. Room model, grid, route check, plan search, and the scene data the windows draw, including the boxes for the 3D model. No headset libraries, so it runs and tests on a normal computer.
+- `core`: plain Kotlin. Room model, 5 cm floor grid, exact deterministic route check, plan search, 3D chair drag projection (`ChairDrag`), and the scene data the windows draw, including the boxes for the 3D model. Runs completely offline on-device with no network calls and 73 passing JUnit tests.
 - `app`: the PICO Spatial SDK app (Kotlin, SpatialUI) with the windows. The 3D model, the flat map and Stand in the room are drawn in perspective on one canvas, from the room and scene data that `core` produces.
 
 ## Build

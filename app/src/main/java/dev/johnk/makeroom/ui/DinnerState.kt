@@ -197,6 +197,22 @@ object DinnerState {
     var a3SlideCm by mutableStateOf(0.0)
         private set
 
+    /** Per-chair sideways shifts applied by grabbing and dragging chairs in 3D, in centimetres. */
+    var handShifts by mutableStateOf<Map<String, Double>>(emptyMap())
+        private set
+
+    /** Chair currently being grabbed in the 3D SpatialView, or null when idle. */
+    var grabbedChairId by mutableStateOf<String?>(null)
+        private set
+
+    /** True when the volumetric 3D window displays the room life-size (1:1) on the floor. */
+    var floorMode by mutableStateOf(false)
+        private set
+
+    fun chooseFloorMode(enabled: Boolean) {
+        floorMode = enabled
+    }
+
     private val tuckHistory = dev.johnk.makeroom.core.TuckHistory()
 
     /** True when a tuck, a restore or showing the plan can be undone. */
@@ -213,7 +229,7 @@ object DinnerState {
     }
 
     private fun rememberTuckState() {
-        tuckHistory.remember(handTucked, showPlan, a3SlideCm)
+        tuckHistory.remember(handTucked, showPlan, a3SlideCm, handShifts)
         canUndo = true
     }
 
@@ -244,7 +260,37 @@ fun toggleTucked(id: String) {
     /** Slides A3 20 cm along the table, or puts it back. Undo returns to the state before the slide. */
     fun toggleA3Slide() {
         rememberTuckState()
-        a3SlideCm = if (a3SlideCm == 0.0) 20.0 else 0.0
+        val next = if (a3SlideCm == 0.0) 20.0 else 0.0
+        a3SlideCm = next
+        handShifts = if (next == 0.0) handShifts - "A3" else handShifts + ("A3" to next)
+    }
+
+    /** Begins a live 3D chair grab, recording one undo point for the whole drag gesture. */
+    fun startChairGrab(id: String): Boolean {
+        if (id == seatId || room.chairs.none { it.id == id }) return false
+        rememberTuckState()
+        // Materialize any plan tucks into handTucked so dragging one chair preserves the rest.
+        if (showPlan && handTucked.isEmpty()) {
+            handTucked = recommendedTucks().toSet()
+            showPlan = false
+        }
+        grabbedChairId = id
+        return true
+    }
+
+    /** Updates a chair's tuck state and sideways shift live during a 3D spatial drag. */
+    fun applyChairDrag(id: String, tucked: Boolean, shiftCm: Double) {
+        if (id == seatId || room.chairs.none { it.id == id }) return
+        handTucked = if (tucked) handTucked + id else handTucked - id
+        handShifts = if (kotlin.math.abs(shiftCm) < 0.05) handShifts - id else handShifts + (id to shiftCm)
+        if (id == "A3") {
+            a3SlideCm = if (kotlin.math.abs(shiftCm) < 0.05) 0.0 else shiftCm
+        }
+    }
+
+    /** Ends the active 3D chair grab. */
+    fun endChairGrab() {
+        grabbedChairId = null
     }
 
     /** Chair ids the recommended plan asks to keep tucked in. */
@@ -267,10 +313,12 @@ fun toggleTucked(id: String) {
 
     /** Puts the chairs and the plan back as they were before the last tuck, restore or plan change. */
     fun undoTuck() {
-        val last = tuckHistory.undo() ?: return
-        handTucked = last.first
-        showPlan = last.second && result?.best != null
-        a3SlideCm = last.third
+        val last = tuckHistory.undoEntry() ?: return
+        handTucked = last.tucked
+        showPlan = last.planShown && result?.best != null
+        a3SlideCm = last.slideCm
+        handShifts = last.shifts
+        grabbedChairId = null
         canUndo = tuckHistory.canUndo
     }
 
@@ -279,6 +327,8 @@ fun toggleTucked(id: String) {
         canUndo = false
         whyOpen = false
         a3SlideCm = 0.0
+        handShifts = emptyMap()
+        grabbedChairId = null
     }
 
 
@@ -319,22 +369,28 @@ fun toggleTucked(id: String) {
     /** The drawn scene for the current state. Kept until the state changes, so windows share one build. */
     @Synchronized
     /** The drawn scene for [m], with the same plan or hand-tucked chairs as the current moment. */
-    fun sceneFor(m: Moment): SceneSnapshot {
+    private fun activeChanges(): List<ChairChange> {
         val base = if (showPlan) result?.best?.changes ?: emptyList() else emptyList()
-        val changes = base.filterNot { it.chairId in handTucked } + handTucked.sorted().map { ChairChange.KeepTucked(it) } +
-            if (a3SlideCm != 0.0) listOf(ChairChange.Shift("A3", a3SlideCm)) else emptyList()
+        val shiftMap = handShifts.toMutableMap()
+        if (a3SlideCm != 0.0) shiftMap["A3"] = a3SlideCm
+        val shiftChanges = shiftMap.entries.sortedBy { it.key }.map { ChairChange.Shift(it.key, it.value) }
+        return base.filterNot { it.chairId in handTucked || it.chairId in shiftMap } +
+            handTucked.sorted().map { ChairChange.KeepTucked(it) } +
+            shiftChanges
+    }
+
+    fun sceneFor(m: Moment): SceneSnapshot {
+        val changes = activeChanges()
         val scene = scenes.getOrPut(room.id + guest) { DinnerScene(room, guest) }
-        return scene.snapshot(m, seatId, changes, (showPlan && result?.best != null) || handTucked.isNotEmpty() || a3SlideCm != 0.0)
+        return scene.snapshot(m, seatId, changes, (showPlan && result?.best != null) || handTucked.isNotEmpty() || handShifts.isNotEmpty() || a3SlideCm != 0.0)
     }
 
     fun scene(): SceneSnapshot {
-        val base = if (showPlan) result?.best?.changes ?: emptyList() else emptyList()
-        val changes = base.filterNot { it.chairId in handTucked } + handTucked.sorted().map { ChairChange.KeepTucked(it) } +
-            if (a3SlideCm != 0.0) listOf(ChairChange.Shift("A3", a3SlideCm)) else emptyList()
+        val changes = activeChanges()
         val key = listOf(room.id, guest, seatId, moment, showPlan, changes).toString()
         sceneCache?.let { if (it.first == key) return it.second }
         val scene = scenes.getOrPut(room.id + guest) { DinnerScene(room, guest) }
-        val snap = scene.snapshot(moment, seatId, changes, (showPlan && result?.best != null) || handTucked.isNotEmpty() || a3SlideCm != 0.0)
+        val snap = scene.snapshot(moment, seatId, changes, (showPlan && result?.best != null) || handTucked.isNotEmpty() || handShifts.isNotEmpty() || a3SlideCm != 0.0)
         sceneCache = key to snap
         return snap
     }
@@ -349,6 +405,7 @@ fun toggleTucked(id: String) {
                     handTucked = emptySet()
                     showPlan = false
                     previewPlan = false
+                    floorMode = false
                     clearTuckHistory()
                 }
                 step == "apply" -> applyRecommended()
@@ -360,6 +417,17 @@ fun toggleTucked(id: String) {
                 step == "preview" -> setPreview(true)
                 step == "slide" -> toggleA3Slide()
                 step == "why" -> showWhy(true)
+                step == "floor" -> chooseFloorMode(true)
+                step.startsWith("grab:") -> startChairGrab(step.removePrefix("grab:"))
+                step.startsWith("drag:") -> {
+                    val parts = step.removePrefix("drag:").split(":")
+                    if (parts.size == 3) {
+                        val id = parts[0]
+                        val tucked = parts[1] == "tuck"
+                        val shift = parts[2].toDoubleOrNull() ?: 0.0
+                        applyChairDrag(id, tucked, shift)
+                    }
+                }
             }
         }
         return true
